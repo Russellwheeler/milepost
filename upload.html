@@ -63,8 +63,10 @@ ol{margin:6px 0;padding-left:1.3em}
 .done a{color:var(--ncn);font-weight:700}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .dates{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
-.dates label{font-size:14px;color:var(--mute);font-weight:600}
-.dates .field{margin:4px 0 0}
+@media (max-width:560px){.dates{grid-template-columns:1fr;gap:6px}}
+.dates label{font-size:14px;color:var(--mute);font-weight:600;display:grid;grid-template-columns:52px minmax(0,1fr);align-items:center;gap:8px}
+.dates .field{margin:0;font-size:17px;padding:0 10px}
+.range{margin:8px 0 0;font-weight:700;font-size:15px}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .chip{min-height:40px;padding:0 12px;border:1px solid var(--line);background:var(--bg);border-radius:10px;cursor:pointer;font-weight:600;font-size:14px}
 details summary{cursor:pointer;font-weight:700;min-height:28px}
@@ -99,6 +101,7 @@ details summary{cursor:pointer;font-weight:700;min-height:28px}
     <h2>Find milepost photos by date</h2>
     <p class="note">Looks through every photo on this phone from those dates and picks out the ones taken at a milepost. For one day, set both dates the same.</p>
     <div class="dates"><label>From<input class="field" type="date" id="day"></label><label>To<input class="field" type="date" id="day2"></label></div>
+    <p class="range" id="rangeTxt" aria-live="polite"></p>
     <div class="chips" id="quick"><button class="chip" data-q="0">Today</button><button class="chip" data-q="1">Yesterday</button><button class="chip" data-q="7">Last 7 days</button><button class="chip" data-q="30">Last 30 days</button><button class="chip" data-q="365">Last year</button></div>
     <button class="btn primary big" id="find" style="margin-top:10px">Find photos</button>
     <p class="msg" id="dayMsg" aria-live="polite"></p>
@@ -423,16 +426,26 @@ async function findDay(){
 }
 window.appAccess=()=>{if(startWanted){startWanted=false;APP.takeShared()}if(!dayWanted)return;const a=JSON.parse(APP.access());dayWanted=null;
   if(a.media||a.partial)findDay();else{$('#dayMsg').className='msg err';$('#dayMsg').textContent='The app needs access to your photos to look through them. You can allow it in Android Settings › Apps › Mileposts › Permissions.'}};
+// the chosen dates in words, e.g. "1 January 2026 to 2 December 2026 · 336 days"
+function showRange(){
+  const f=$('#day').value,t=$('#day2').value||f;if(!f){$('#rangeTxt').textContent='';return}
+  const lo=f<t?f:t,hi=f<t?t:f,D=x=>new Date(+x.slice(0,4),+x.slice(5,7)-1,+x.slice(8,10));
+  const long=x=>D(x).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'long',year:'numeric'});
+  const n=Math.round((D(hi)-D(lo))/864e5)+1;
+  $('#rangeTxt').textContent=lo===hi?long(lo):`${long(lo)} to ${long(hi)} · ${n} days`+(n>MAX_DAYS?` (only the first ${MAX_DAYS} are searched)`:'');
+}
 const fmtDay=s=>{const m=/^(\d{4})-(\d\d)-(\d\d)$/.exec(s||'');if(!m)return s;const d=new Date(+m[1],m[2]-1,+m[3]);
   return d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'long',...(d.getFullYear()!==new Date().getFullYear()?{year:'numeric'}:{})})};
 setTimeout(()=>{if(APP){
   $('#daycard').hidden=false;
   const today=iso(new Date());
   $('#day').value=$('#day2').value=today;$('#day').max=$('#day2').max=today;
-  $('#day').onchange=()=>{if($('#day2').value<$('#day').value)$('#day2').value=$('#day').value};
+  $('#day').onchange=()=>{if($('#day2').value<$('#day').value)$('#day2').value=$('#day').value;showRange()};
+  $('#day2').onchange=showRange;
   $('#quick').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const n=+b.dataset.q,d=new Date();
     if(n===1){d.setDate(d.getDate()-1);$('#day').value=$('#day2').value=iso(d)}
-    else{$('#day2').value=iso(d);d.setDate(d.getDate()-(n?n-1:0));$('#day').value=iso(d)}};
+    else{$('#day2').value=iso(d);d.setDate(d.getDate()-(n?n-1:0));$('#day').value=iso(d)}showRange()};
+  showRange();
   $('#find').onclick=findDay;
   $('#getApp').hidden=true;
 }else if(/Android/i.test(navigator.userAgent))$('#getApp').hidden=false},0);
