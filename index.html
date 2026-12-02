@@ -154,7 +154,7 @@ const fmt=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(d||'');return m?new Date(
 const prob=p=>/miss|remov|repair|damag|moved|movement/i.test(p.st);
 const done=p=>p.v||p.ph.length;
 
-fetch('mileposts.json').then(r=>r.json()).then(d=>{P=d;init()}).catch(()=>{$('#tt').textContent='Could not load the milepost list.'});
+fetch('mileposts.json',{cache:'no-cache'}).then(r=>r.json()).then(d=>{P=d;init()}).catch(()=>{$('#tt').textContent='Could not load the milepost list.'});
 
 function init(){
   P.forEach(p=>{p.k=dkey(p.d);p.s=(p.id+' '+p.tw+' '+p.co+' '+p.pc+' '+p.ncn).toLowerCase()});
@@ -269,6 +269,8 @@ document.addEventListener('keydown',e=>{
 
 function route(){const h=location.hash.slice(1).toLowerCase();const p=h&&P.find(x=>x.id.toLowerCase()===h);if(p)open(p,true)}
 addEventListener('hashchange',route);
+// coming back to the map (e.g. after adding photos) can show a stored copy of the page: reload it so new photos appear
+addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 }
 </script>
 </body>

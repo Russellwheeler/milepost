@@ -1,5 +1,5 @@
 // Network first for the page and data, so updates show straight away; cache as a fallback for offline use.
-const C='mileposts-v2',SHARE='mileposts-shared';
+const C='mileposts-v3',SHARE='mileposts-shared';
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(['./','index.html','upload.html','mileposts.json','manifest.webmanifest','icon-192.png'])))});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{
@@ -22,5 +22,7 @@ self.addEventListener('fetch',e=>{
     return;
   }
   if(e.request.method!=='GET'||u.origin!==location.origin||u.pathname.includes('/__app/'))return;  // __app: photos served by the Android app
-  e.respondWith(fetch(e.request).then(r=>{const k=r.clone();caches.open(C).then(c=>c.put(e.request,k));return r}).catch(()=>caches.match(e.request)));
+  // always ask GitHub for the latest copy (revalidate), so new photos show straight away
+  const req=e.request.mode==='navigate'?e.request:new Request(e.request,{cache:'no-cache'});
+  e.respondWith(fetch(req).then(r=>{const k=r.clone();caches.open(C).then(c=>c.put(e.request,k));return r}).catch(()=>caches.match(e.request)));
 });
