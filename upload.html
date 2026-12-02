@@ -45,6 +45,14 @@ ol{margin:6px 0;padding-left:1.3em}
 .pc .why b{color:var(--ink)}
 .pc .why.w{color:var(--warn)}
 .pc .use{margin-top:6px;min-height:36px;font-size:14px;padding:0 12px}
+.tb{border:0;padding:0;margin:0;background:none;cursor:zoom-in;border-radius:8px;line-height:0}
+.pc.left{border-left-color:var(--mute);opacity:.85}
+.lb{position:fixed;inset:0;z-index:100;background:rgba(5,10,18,.95);display:none;grid-template-rows:56px minmax(0,1fr) 64px;color:#fff}
+.lb.open{display:grid}
+.lbm{display:grid;min-height:0;padding:0 6px}
+.lb img{max-width:100%;max-height:100%;object-fit:contain;margin:auto;display:block}
+.lb .bar2{display:flex;justify-content:space-between;align-items:center;padding:0 10px;gap:10px;font-weight:600}
+.lb button{background:rgba(255,255,255,.14);border:0;color:#fff;min-width:48px;min-height:48px;border-radius:10px;font-size:24px;cursor:pointer}
 .rm{width:44px;height:44px;border:0;background:none;font-size:24px;color:var(--mute);cursor:pointer;border-radius:10px}
 .rm:hover{background:var(--bg)}
 .sum{font-size:16px;margin:0 0 12px}
@@ -115,6 +123,12 @@ details summary{cursor:pointer;font-weight:700;min-height:28px}
 
   <section class="card done" id="done" hidden></section>
 
+  <details class="card" id="skipbox" hidden>
+    <summary>Previously left out (<span id="skipN">0</span>)</summary>
+    <p class="note">Photos you tapped × on. They won't be uploaded unless you put them back.</p>
+    <div class="cards" id="skipcards"></div>
+  </details>
+
   <details class="card" id="acct" hidden>
     <summary>GitHub key</summary>
     <p class="note" id="acctTxt">Connected to Russellwheeler/milepost.</p>
@@ -123,6 +137,12 @@ details summary{cursor:pointer;font-weight:700;min-height:28px}
 </main>
 
 <datalist id="mpl"></datalist>
+
+<div class="lb" id="lb" role="dialog" aria-label="Photo viewer">
+  <div class="bar2"><span id="lbCap"></span><button id="lbx" aria-label="Close">×</button></div>
+  <div class="lbm"><img id="lbImg" alt=""></div>
+  <div class="bar2"><button id="lbp" aria-label="Previous photo">‹</button><span id="lbN"></span><button id="lbn" aria-label="Next photo">›</button></div>
+</div>
 
 <script>
 {
@@ -135,6 +155,11 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}},del(k){try{localStorage.removeItem(k)}catch{}}};
 let tok=store.get('mp-gh-token')||'';
 const APP=window.MilepostApp||null;
+// photos you've left out (×) are remembered on this device, so Find shows them apart next time
+const skipped=new Set((()=>{try{return JSON.parse(store.get('mp-skipped')||'[]')}catch{return[]}})());
+const saveSkipped=()=>store.set('mp-skipped',JSON.stringify([...skipped].slice(-5000)));
+const keyOf=it=>it.name+'|'+((it.meta&&it.meta.t)||+it.dt||0);
+const live=i=>!i.skip;
 let P=[],byN=new Map(),items=[],busy=false,uid=0;
 
 /* ---------- posts list ---------- */
@@ -298,6 +323,8 @@ async function addFiles(fs,src,afterCopy,metas){
       const c=await makeCopies(it.file,it.heic);it.full=c.full;it.thumb=c.thumb;it.url=URL.createObjectURL(c.thumb);
       it.state='ready';match(it);
     }catch(err){it.state='bad';it.err=(err&&err.message&&err.message.length>12?err.message+' ':'')+`(${it.file.type||it.name.split('.').pop()||'unknown type'}, ${(it.file.size/1e6).toFixed(1)} MB)`}
+    if(it.state==='ready'){const k=keyOf(it);
+      if(skipped.has(k)){if(src==='day')it.skip=true;else{skipped.delete(k);saveSkipped()}}}   // chosen by hand: you want it after all
     it.file=null;sortItems();autoFollow();render();
   }
 }
@@ -380,10 +407,11 @@ async function findDay(){
       const nm=`photos/MP${n.q.n}_${stamp(new Date(p.t))}.jpg`;
       if((n.q.ph||[]).some(x=>x.f===nm)||items.some(i=>i.name===p.name&&i.dt&&+i.dt===p.t)){already++;continue}
       keep.push(p)}
+    const left=keep.filter(p=>skipped.has(p.name+'|'+p.t)).length;
     const last=days[Math.max(0,done-1)];
     const when=done>1?`between ${fmtDay(days[0])} and ${fmtDay(last)}`:`on ${fmtDay(days[0])}`;
     const posts=new Set(keep.map(p=>nearest(p).q.n)).size;
-    let t=list.length?`${list.length} photo${list.length===1?'':'s'} ${when}: ${keep.length} at milepost${keep.length===1?'':'s'}`+(keep.length?` (${posts} post${posts===1?'':'s'})`:'')+(already?`, ${already} already in your log or below`:'')+'.':`No photos found ${when}.`;
+    let t=list.length?`${list.length} photo${list.length===1?'':'s'} ${when}: ${keep.length} at milepost${keep.length===1?'':'s'}`+(keep.length?` (${posts} post${posts===1?'':'s'})`:'')+(already?`, ${already} already in your log or below`:'')+'.'+(left?` ${left===1?'One':left} of them you left out before, so ${left===1?"it's":"they're"} at the bottom under Previously left out.`:''):`No photos found ${when}.`;
     const b=JSON.parse(APP.access());
     if(list.length&&!gps.length)t+=b.loc?' None of them had a location saved.'+(list[0].why?` (${list[0].why.slice(0,160)})`:''):' None came with a location: allow Mileposts to see photo locations (Android Settings › Apps › Mileposts › Permissions › Photos and videos), then try again.';
     if(b.partial&&!b.media)t+=' The app can only see the photos you selected for it; allow all photos to search whole days.';
@@ -412,7 +440,7 @@ setTimeout(()=>{if(APP){
 function autoFollow(){
   let prev=null;
   for(const it of items){
-    if(it.state!=='ready')continue;
+    if(it.state!=='ready'||it.skip)continue;
     if(!it.mp&&!it.near&&!it.cleared&&prev&&prev.mp&&it.dt-prev.dt<=FOLLOW_MIN*60e3){it.mp=prev.mp;it.how='follow'}
     prev=it;
   }
@@ -433,17 +461,25 @@ function why(it){
   if(it.near)return`<span class="why w">Nearest post is <b>MP${it.near.p.n}</b>, ${dist(it.near.d)} away. Type the number if it's a different one.</span><button class="btn use" data-use="${it.near.p.n}">Use MP${it.near.p.n}</button>`;
   return`<span class="why w">No location ${APP?'in this photo':it.src==='share'?'came with this shared photo':'saved in this photo'}. Type the post number.</span>`;
 }
+const thumb=it=>it.url?`<button class="tb" aria-label="See this photo full size"><img src="${it.url}" alt=""></button>`:'<img alt="">';
 function render(){
-  $('#cards').innerHTML=items.map(it=>`<div class="pc ${it.state==='bad'?'bad':it.mp?'ok':it.state==='ready'?'need':''}" data-id="${it.id}">
-    ${it.url?`<img src="${it.url}" alt="">`:'<img alt="">'}
+  $('#cards').innerHTML=items.filter(live).map(it=>`<div class="pc ${it.state==='bad'?'bad':it.mp?'ok':it.state==='ready'?'need':''}" data-id="${it.id}">
+    ${thumb(it)}
     <div><div class="when">${esc(when(it.dt)||it.name)}</div>
       ${it.state==='ready'?`<input list="mpl" value="${it.mp?'MP'+it.mp.n:''}" placeholder="MP number" aria-label="Milepost number for this photo" autocomplete="off" enterkeyhint="done">`:''}
       ${why(it)}</div>
     <button class="rm" aria-label="Leave this photo out">×</button></div>`).join('');
+  const sk=items.filter(i=>i.skip);
+  $('#skipbox').hidden=!sk.length;$('#skipN').textContent=sk.length;
+  $('#skipcards').innerHTML=sk.map(it=>`<div class="pc left" data-id="${it.id}">
+    ${thumb(it)}
+    <div><div class="when">${esc(when(it.dt)||it.name)}</div>
+      <span class="why">You left this one out before.${it.near?` Nearest post MP${it.near.p.n}, ${dist(it.near.d)} away.`:''}</span>
+      <button class="btn use" data-back="1">Put back</button></div><span></span></div>`).join('');
   summary();
 }
 function summary(){
-  const ok=items.filter(i=>i.mp&&i.state==='ready'),need=items.filter(i=>!i.mp&&i.state==='ready').length,
+  const ok=items.filter(i=>live(i)&&i.mp&&i.state==='ready'),need=items.filter(i=>live(i)&&!i.mp&&i.state==='ready').length,
         load=items.some(i=>i.state==='load'||i.state==='conv'),posts=new Set(ok.map(i=>i.mp.n));
   const fresh=[...posts].filter(n=>{const p=byN.get(n);return !(p.v||p.ph.length)}).length;
   $('#go').hidden=!items.length;
@@ -460,7 +496,7 @@ function setMP(it,n,how){
   // fill the photos taken straight after this one that don't have a post yet
   let last=it.dt;
   for(const nx of items.slice(items.indexOf(it)+1)){
-    if(nx.state!=='ready')continue;
+    if(nx.state!=='ready'||nx.skip)continue;
     if(nx.mp&&nx.how!=='follow')break;
     if(!nx.dt||!last||nx.dt-last>FOLLOW_MIN*60e3)break;
     if(nx.near&&nx.near.d<=MATCH_M)break;
@@ -473,11 +509,38 @@ $('#cards').addEventListener('change',e=>{
   if(!v){it.mp=null;it.bad=null;it.how=null;it.cleared=true}else if(m)setMP(it,+m[1],'typed');else{it.mp=null;it.bad=v}
   render();
 });
-$('#cards').addEventListener('click',e=>{
-  const card=e.target.closest('.pc');if(!card)return;const it=items.find(i=>i.id===+card.dataset.id);
-  if(e.target.closest('.rm')){if(it.url)URL.revokeObjectURL(it.url);items.splice(items.indexOf(it),1);render()}
+function cardClick(e){
+  const card=e.target.closest('.pc');if(!card)return;const it=items.find(i=>i.id===+card.dataset.id);if(!it)return;
+  if(e.target.closest('.tb')){lbOpen(it);return}
+  if(e.target.closest('.rm')){
+    if(it.state==='ready'){it.skip=true;skipped.add(keyOf(it));saveSkipped();if(it.how==='follow')it.mp=null}
+    else{if(it.url)URL.revokeObjectURL(it.url);items.splice(items.indexOf(it),1)}
+    render()}
+  else if(e.target.dataset.back){it.skip=false;skipped.delete(keyOf(it));saveSkipped();match(it);render()}
   else if(e.target.dataset.use){setMP(it,+e.target.dataset.use,'typed');render()}
-});
+}
+$('#cards').addEventListener('click',cardClick);
+$('#skipcards').addEventListener('click',cardClick);
+
+/* ---------- full-size view ---------- */
+let lbList=[],lbI=0,lbUrl=null;
+function lbShow(){
+  const it=lbList[lbI];if(lbUrl)URL.revokeObjectURL(lbUrl);
+  lbUrl=it.full?URL.createObjectURL(it.full):null;$('#lbImg').src=lbUrl||it.url||'';
+  $('#lbCap').textContent=(it.mp?'MP'+it.mp.n+' · ':'')+(when(it.dt)||it.name);
+  $('#lbN').textContent=lbList.length>1?`${lbI+1} of ${lbList.length}`:'';
+  $('#lbp').style.visibility=$('#lbn').style.visibility=lbList.length>1?'visible':'hidden';
+}
+function lbOpen(it){lbList=items.filter(i=>i.url&&!!i.skip===!!it.skip);lbI=Math.max(0,lbList.indexOf(it));lbShow();$('#lb').classList.add('open');$('#lbx').focus()}
+function lbClose(){$('#lb').classList.remove('open');$('#lbImg').removeAttribute('src');if(lbUrl){URL.revokeObjectURL(lbUrl);lbUrl=null}}
+$('#lbx').onclick=lbClose;
+$('#lbImg').onclick=lbClose;
+$('#lbp').onclick=()=>{lbI=(lbI-1+lbList.length)%lbList.length;lbShow()};
+$('#lbn').onclick=()=>{lbI=(lbI+1)%lbList.length;lbShow()};
+let tx=null;
+$('#lb').addEventListener('touchstart',e=>{tx=e.touches[0].clientX},{passive:true});
+$('#lb').addEventListener('touchend',e=>{if(tx==null)return;const dx=e.changedTouches[0].clientX-tx;tx=null;if(Math.abs(dx)>50&&lbList.length>1)(dx<0?$('#lbn'):$('#lbp')).click()});
+document.addEventListener('keydown',e=>{if(!$('#lb').classList.contains('open'))return;if(e.key==='Escape')lbClose();if(e.key==='ArrowLeft')$('#lbp').click();if(e.key==='ArrowRight')$('#lbn').click()});
 
 /* ---------- uploading to GitHub ---------- */
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -504,7 +567,7 @@ const msg=(t,err)=>{$('#upMsg').className='msg'+(err?' err':'');$('#upMsg').text
 const bar=f=>{$('#pbar').hidden=false;$('#pfill').style.width=Math.round(f*100)+'%'};
 
 $('#up').onclick=async()=>{
-  const todo=items.filter(i=>i.mp&&i.state==='ready');if(!todo.length||busy)return;
+  const todo=items.filter(i=>live(i)&&i.mp&&i.state==='ready');if(!todo.length||busy)return;
   busy=true;summary();bar(0);
   // file names follow the existing pattern: MP42_20250504_110638.jpg
   const used=new Set();
@@ -566,8 +629,8 @@ function finish(done,added,skipped,data){
   $('#done').innerHTML=`<h2>${added?`Added ${added} photo${added===1?'':'s'}`:'Already in the log'}</h2>
     ${skipped?`<p class="note">${skipped} photo${skipped===1?' was':'s were'} already in the log, so ${skipped===1?'it was':'they were'} left alone.</p>`:''}
     <p>The site updates within a few minutes. Posts: ${ids.map(n=>`<a href="./#mp${n}">MP${n}</a>`).join(', ')}</p>`;
-  items.filter(i=>i.mp).forEach(i=>i.url&&URL.revokeObjectURL(i.url));
-  items=items.filter(i=>!i.mp);
+  items.filter(i=>i.mp&&!i.skip).forEach(i=>i.url&&URL.revokeObjectURL(i.url));
+  items=items.filter(i=>!i.mp||i.skip);
   $('#pbar').hidden=true;msg('');render();
   $('#done').scrollIntoView({behavior:'smooth',block:'start'});
 }
