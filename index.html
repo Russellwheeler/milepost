@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Millennium Mileposts</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+/* VOICE: practical field log, plain and confident, like trail signage.
+   IDEA: a National Cycle Network sign: blue field, white lettering, red route-number patch.
+   PICTURE: the UK drawn only by the mileposts themselves, one dot per post, visited ones lit up.
+   COLOUR and TYPE: NCN blue dominant, white, signal red accent; four design colours for the posts. Overpass throughout.
+   LAYOUT: blue band with the tally; map large beside a searchable list; a post opens a sheet with its photos. */
+:root{color-scheme:light dark;
+--bg:light-dark(#f4f6f9,#0c1420);--ink:light-dark(#121a26,#e8edf4);--mute:light-dark(#566173,#9aa6b8);
+--card:light-dark(#fff,#142033);--line:light-dark(#dde3ec,#24324a);--map:light-dark(#d6e4f0,#0a1422);--land:light-dark(#fbfaf6,#1c2a3e);--land2:light-dark(#eceae4,#152234);--coast:light-dark(#9fb3c8,#3a5170);
+--ncn:#12407c;--red:#d7262e;
+--Mills:#2b7fd0;--Rowe:#e3602a;--McColl:#22936a;--Dudgeon:#8d55cf;--unk:#8a93a3}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Overpass,system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+.top{background:var(--ncn);color:#fff;padding:22px max(4vw,16px) 20px}
+.top .in{max-width:1400px;margin:auto;display:grid;grid-template-columns:auto 1fr;gap:18px 40px;align-items:end}
+h1{font-size:clamp(30px,4.6vw,46px);line-height:1.05;margin:0;font-weight:800;text-wrap:balance}
+.sub{margin:6px 0 0;opacity:.85;font-size:15px}
+.tally{display:flex;align-items:center;gap:14px;margin-top:14px}
+.patch{background:var(--red);border-radius:6px;padding:4px 12px;font-weight:800;font-size:clamp(30px,4vw,42px);line-height:1.1;white-space:nowrap}
+.tally small{font-size:15px;opacity:.9;line-height:1.3}
+.bars{display:grid;gap:7px;align-self:center}
+.bar{display:grid;grid-template-columns:7em minmax(0,1fr) 6.5em;gap:10px;align-items:center;font-size:14px}
+.bar .t{height:10px;background:rgba(255,255,255,.18);border-radius:5px;overflow:hidden;position:relative}
+.bar .t i{position:absolute;inset:0 auto 0 0;border-radius:5px}
+.bar .t b{position:absolute;inset:0 auto 0 0;background:#fff;opacity:.95;border-radius:5px}
+.bar span:last-child{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.wrap{max-width:1400px;margin:auto;padding:16px max(2vw,12px) 40px;display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px}
+.mapbox{position:relative;background:var(--map);border-radius:12px;height:min(78vh,820px);min-height:420px;overflow:hidden;border:1px solid var(--line)}
+#map{position:absolute;inset:0;width:100%;height:100%;background:var(--map);font:inherit}
+.leaflet-container{font:13px/1.4 Overpass,system-ui,sans-serif}
+.pin{border-radius:50%;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.4);overflow:hidden;background:#fff}
+.pin img{width:100%;height:100%;object-fit:cover;display:block}
+.leaflet-tooltip{font-weight:600}
+.ctl{position:absolute;right:10px;top:10px;display:grid;gap:6px;z-index:500}
+.ctl button,.chip,.btn{min-height:44px;min-width:44px;border:1px solid var(--line);background:var(--card);border-radius:10px;cursor:pointer;font-weight:600}
+.ctl button{font-size:20px}
+.legend{font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px 4px 0;color:var(--mute)}
+.legend span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.dot{width:11px;height:11px;border-radius:50%;display:inline-block;flex:none}
+.tip{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.15);display:none;white-space:nowrap}
+.side{display:flex;flex-direction:column;gap:10px;height:min(78vh,820px);min-height:420px}
+.side input,.side select{width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--card);font-size:16px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{padding:0 14px;font-size:14px;display:inline-flex;align-items:center;gap:7px}.chip[aria-pressed=true]{background:var(--ncn);color:#fff;border-color:var(--ncn)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.count{font-size:13px;color:var(--mute)}
+.list{flex:1;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px}
+.item{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer;width:100%;text-align:left;background:none;border-inline:0;border-top:0}
+.item:hover,.item:focus-visible{background:color-mix(in srgb,var(--ncn) 8%,transparent)}
+.th{width:52px;height:52px;border-radius:8px;object-fit:cover;background:var(--map);display:grid;place-items:center;font-size:12px;font-weight:800;color:#fff}
+.item b{display:block;font-size:15px}.item small{color:var(--mute);font-size:13px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flag{font-size:12px;font-weight:700;color:var(--red);white-space:nowrap}
+.more{width:100%;min-height:44px;background:none;border:0;color:var(--ncn);font-weight:700;cursor:pointer}
+.sheet{position:fixed;z-index:1000;top:0;right:0;bottom:0;width:min(460px,100%);background:var(--card);box-shadow:-10px 0 40px rgba(0,0,0,.25);transform:translateX(105%);transition:transform .25s;display:flex;flex-direction:column}
+.sheet.open{transform:none}
+.sh{background:var(--ncn);color:#fff;padding:16px 16px 14px;display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:10px;align-items:start}
+.sh h2{margin:0;font-size:32px;line-height:1.05;font-weight:800}
+.sh p{margin:4px 0 0;font-size:15px;opacity:.9}
+.x{background:rgba(255,255,255,.15);border:0;color:#fff;border-radius:10px;height:44px;font-size:22px;cursor:pointer}
+.sb{overflow:auto;padding:16px;display:grid;gap:16px;align-content:start;grid-auto-rows:max-content;flex:1;min-height:0}
+.gal{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;border-radius:10px}
+.gal{align-items:flex-start}
+.gal button{flex:0 0 82%;display:block;scroll-snap-align:start;border:0;padding:0;margin:0;background:var(--map);border-radius:10px;cursor:zoom-in;overflow:hidden;line-height:0}
+.gal button:only-child{flex-basis:100%}
+.gal img{display:block;width:100%;height:auto;max-height:70vh;object-fit:contain;background:var(--map)}
+.empty{background:var(--map);border-radius:10px;padding:22px;text-align:center;color:var(--mute);font-size:15px}
+dl{display:grid;grid-template-columns:8em minmax(0,1fr);gap:6px 12px;margin:0;font-size:15px}
+dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
+.links{display:flex;gap:8px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;padding:0 14px;text-decoration:none;color:var(--ink);font-size:14px}
+.lb{position:fixed;inset:0;z-index:1100;background:rgba(5,10,18,.94);display:none;grid-template-rows:56px minmax(0,1fr) 56px;color:#fff}
+.lb.open{display:grid}
+.lb img{max-width:100%;max-height:100%;object-fit:contain;margin:auto;display:block}
+.lb .bar2{display:flex;justify-content:space-between;align-items:center;padding:0 10px;gap:10px}
+.lb button{background:rgba(255,255,255,.12);border:0;color:#fff;min-width:44px;min-height:44px;border-radius:10px;font-size:20px;cursor:pointer}
+.note{font-size:13px;color:var(--mute);margin:0}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+@media(max-width:980px){.wrap{grid-template-columns:1fr}.side{height:auto}.list{max-height:60vh}.mapbox{height:62vh}}
+@media(max-width:700px){.top .in{grid-template-columns:1fr}.bar{grid-template-columns:6.2em minmax(0,1fr) 5.5em;font-size:13px}.bar span:first-child{white-space:nowrap}}
+@media(prefers-reduced-motion:reduce){.sheet{transition:none}}
+</style>
+</head>
+<body>
+<header class="top"><div class="in">
+  <div>
+    <h1>Millennium Mileposts</h1>
+    <p class="sub">Russ's log of the National Cycle Network posts</p>
+    <div class="tally"><span class="patch" id="tv">0</span><small id="tt">of the posts visited<br>Loading…</small></div>
+  </div>
+  <div class="bars" id="bars"></div>
+</div></header>
+
+<main class="wrap">
+  <div><div class="mapbox">
+    <div id="map" aria-label="Map of all mileposts"></div>
+    <div class="ctl" style="top:auto;bottom:24px"><button id="zf" aria-label="Show all" style="font-size:14px">All</button></div>
+  </div>
+  <div class="legend" id="legend"></div></div>
+  <aside class="side">
+    <input id="q" type="search" placeholder="Search MP number, town, county, postcode" aria-label="Search">
+    <div class="chips" id="vf">
+      <button class="chip" data-v="all" aria-pressed="true">All</button>
+      <button class="chip" data-v="yes" aria-pressed="false">Visited</button>
+      <button class="chip" data-v="no" aria-pressed="false">Not visited</button>
+      <button class="chip" data-v="prob" aria-pressed="false">Missing or damaged</button>
+    </div>
+    <div class="chips" id="dc" aria-label="Design"></div>
+    <select id="fc" aria-label="County"><option value="">All counties</option></select>
+    <div class="count" id="cnt"></div>
+    <div class="list" id="list" role="list"></div>
+  </aside>
+</main>
+
+<section class="sheet" id="sheet" aria-hidden="true" aria-label="Milepost details">
+  <div class="sh"><div><h2 id="sTitle"></h2><p id="sSub"></p></div><button class="x" id="sx" aria-label="Close">×</button></div>
+  <div class="sb" id="sBody"></div>
+</section>
+
+<div class="lb" id="lb" role="dialog" aria-label="Photo viewer">
+  <div class="bar2"><span id="lbCap"></span><button id="lbx" aria-label="Close">×</button></div>
+  <div style="display:grid;padding:0 8px;min-height:0"><img id="lbImg" alt=""></div>
+  <div class="bar2"><button id="lbp" aria-label="Previous photo">‹</button><span id="lbN"></span><button id="lbn" aria-label="Next photo">›</button></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DES=['Mills','Rowe','McColl','Dudgeon'];
+const css=getComputedStyle(document.documentElement);
+const col=d=>{const k=DES.find(x=>d.startsWith(x));return css.getPropertyValue(k?'--'+k:'--unk').trim()};
+const dkey=d=>DES.find(x=>d.startsWith(x))||'Not known';
+let P=[],sel=null,vf='all',fd='',shown=150,map,layer,selRing;
+const fmt=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(d||'');return m?new Date(+m[1],m[2]-1,+m[3]).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'}):d};
+const prob=p=>/miss|remov|repair|damag|moved|movement/i.test(p.st);
+const done=p=>p.v||p.ph.length;
+
+fetch('mileposts.json').then(r=>r.json()).then(d=>{P=d;init()}).catch(()=>{$('#tt').textContent='Could not load the milepost list.'});
+
+function init(){
+  P.forEach(p=>{p.k=dkey(p.d);p.s=(p.id+' '+p.tw+' '+p.co+' '+p.pc+' '+p.ncn).toLowerCase()});
+  const counties=[...new Set(P.map(p=>p.co).filter(Boolean))].sort();
+  $('#fc').insertAdjacentHTML('beforeend',counties.map(c=>`<option>${esc(c)}</option>`).join(''));
+  $('#dc').innerHTML=['',...DES,'Not known'].map(k=>`<button class="chip" data-d="${k}" aria-pressed="${k===''}">${k?`<i class="dot" style="background:${col(k)}"></i>${k} <small>${P.filter(p=>p.k===k).length}</small>`:'All designs'}</button>`).join('');
+  $('#legend').innerHTML=[...DES,'Not known'].map(k=>`<span><i class="dot" style="background:${col(k)}"></i>${k}</span>`).join('')+`<span><i class="dot" style="background:#fff;border:3px solid var(--ink)"></i>Visited (photo pin)</span>`;
+  tally();setupMap();list();route();
+}
+
+function tally(){
+  const v=P.filter(done).length;
+  $('#tv').textContent=v;
+  $('#tt').innerHTML=`of ${P.length} posts visited<br>${(100*v/P.length).toFixed(1)}% of the list`;
+  $('#bars').innerHTML=[...DES,'Not known'].map(k=>{const a=P.filter(p=>p.k===k),n=a.filter(done).length;
+    return `<div class="bar"><span>${k}</span><span class="t"><i style="width:100%;background:${col(k)};opacity:.55"></i><b style="width:${a.length?100*n/a.length:0}%"></b></span><span>${n} / ${a.length}</span></div>`}).join('');
+}
+
+function setupMap(){
+  const osmA='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+  const cyc=L.tileLayer('https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png',{maxZoom:20,attribution:'<a href="https://www.cyclosm.org">CyclOSM</a> | '+osmA});
+  const osm=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:osmA});
+  const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Imagery &copy; Esri'});
+  map=L.map('map',{preferCanvas:true,layers:[cyc],zoomSnap:.5});
+  L.control.layers({'Cycle map (CyclOSM)':cyc,'Street map':osm,'Satellite':sat},null,{position:'topright'}).addTo(map);
+  layer=L.layerGroup().addTo(map);
+  fitAll();
+  map.on('zoomend',draw);
+  $('#zf').onclick=fitAll;
+}
+function fitAll(){map.fitBounds(L.latLngBounds(P.map(p=>[p.lat,p.lon])),{padding:[20,20]})}
+
+function visible(){
+  const q=$('#q').value.trim().toLowerCase(),fc=$('#fc').value;
+  return P.filter(p=>(!q||p.s.includes(q))&&(!fd||p.k===fd)&&(!fc||p.co===fc)&&
+    (vf==='all'||(vf==='yes'?done(p):vf==='no'?!done(p):prob(p))));
+}
+
+function draw(){
+  if(!map)return;
+  layer.clearLayers();
+  const vis=visible(),z=map.getZoom(),r=z<7?4:z<10?6:8;
+  for(const p of vis){
+    if(done(p))continue;
+    const m=L.circleMarker([p.lat,p.lon],{radius:r,color:prob(p)?'#d7262e':'#fff',weight:prob(p)?2.5:1.5,fillColor:col(p.k),fillOpacity:.95});
+    m.bindTooltip(`${p.id} · ${p.k}${p.st?' · '+p.st.split(' –')[0]:''}`);m.on('click',()=>open(p));m.addTo(layer);
+  }
+  const S=z<8?22:z<12?34:48;
+  for(const p of vis){
+    if(!done(p))continue;
+    const u=p.ph[0]?.t||p.ph[0]?.f;
+    const html=`<div class="pin" style="width:${S}px;height:${S}px;border-color:${col(p.k)}">${u?`<img src="${esc(u)}" alt="">`:''}</div>`;
+    const m=L.marker([p.lat,p.lon],{icon:L.divIcon({html,className:'',iconSize:[S,S],iconAnchor:[S/2,S/2]}),zIndexOffset:1000,title:p.id});
+    m.bindTooltip(`${p.id} · visited${p.v?' '+fmt(p.v):''}`);m.on('click',()=>open(p));m.addTo(layer);
+  }
+  if(sel){if(selRing)selRing.remove();selRing=L.circleMarker([sel.lat,sel.lon],{radius:done(sel)?S/2+8:r+7,color:'#d7262e',weight:3,fill:false,interactive:false}).addTo(layer)}
+}
+
+
+function list(){
+  const v=visible().sort((a,b)=>((b.v||b.ph.length)?1:0)-((a.v||a.ph.length)?1:0)||a.n-b.n);
+  $('#cnt').textContent=`${v.length} post${v.length===1?'':'s'} shown`;
+  $('#list').innerHTML=v.slice(0,shown).map(p=>{const u=p.ph[0]?.t||p.ph[0]?.f;
+    return `<button class="item" role="listitem" data-n="${p.n}">${u?`<img class="th" loading="lazy" src="${esc(u)}" alt="">`:`<span class="th" style="background:${col(p.k)}">${esc(p.k.slice(0,2))}</span>`}
+    <span><b>${esc(p.id)}</b><small>${esc([p.tw,p.co].filter(Boolean).join(', '))}</small><small>${esc(p.k)}${p.ncn?' · NCN '+esc(p.ncn):''}</small></span>
+    <span class="flag">${p.v||p.ph.length?'<span style="color:var(--McColl)">Visited</span>':prob(p)?esc(p.st.split(' –')[0]):''}</span></button>`}).join('')
+    +(v.length>shown?`<button class="more" id="more">Show more (${v.length-shown} left)</button>`:'')
+    +(v.length?'':'<p class="empty" style="margin:12px">No posts match. Clear the search or filters.</p>');
+  draw();
+}
+$('#list').addEventListener('click',e=>{if(e.target.id==='more'){shown+=300;list();return}const b=e.target.closest('.item');if(b)open(P.find(p=>p.n===+b.dataset.n),true)});
+$('#q').addEventListener('input',()=>{shown=150;list()});
+$('#fc').onchange=()=>{shown=150;list()};
+$('#dc').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;fd=b.dataset.d;document.querySelectorAll('#dc .chip').forEach(c=>c.setAttribute('aria-pressed',c===b));shown=150;list()});
+$('#vf').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;vf=b.dataset.v;
+  document.querySelectorAll('#vf .chip').forEach(c=>c.setAttribute('aria-pressed',c===b));shown=150;list()});
+
+function open(p,fly){
+  sel=p;if(location.hash!=='#'+p.id.toLowerCase())history.replaceState(null,'','#'+p.id.toLowerCase());
+  $('#sTitle').textContent=p.id;
+  $('#sSub').textContent=[p.k,p.tw,p.co].filter(Boolean).join(' · ');
+  const ll=`${p.lat},${p.lon}`,ph=p.ph;
+  $('#sBody').innerHTML=(ph.length?`<div class="gal" id="gal">${ph.map((x,i)=>`<button data-i="${i}" aria-label="Open photo ${i+1}"><img loading="lazy" src="${esc(x.f||x.t)}" alt="${esc(p.id)} photo ${i+1}"></button>`).join('')}</div><p class="note">${ph.length} photo${ph.length>1?'s':''}${p.v?' · first visited '+esc(fmt(p.v)):''}. Tap a photo to see it full size.</p>`
+    :`<div class="empty">${p.v?'Visited '+esc(fmt(p.v))+'. No photos added yet.':'Not visited yet.'}</div>`)
+    +`<dl><dt>Design</dt><dd>${esc(p.d)}</dd><dt>Nearest town</dt><dd>${esc(p.tw)||'—'}</dd><dt>County</dt><dd>${esc(p.co)||'—'}</dd><dt>Postcode</dt><dd>${esc(p.pc)||'—'}</dd>
+    <dt>NCN route</dt><dd>${esc(p.ncn)||'—'}</dd>${p.st?`<dt>Condition</dt><dd style="color:var(--red);font-weight:700">${esc(p.st)}</dd>`:''}
+    <dt>Location</dt><dd>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}${p.act?' (checked on site)':''}</dd>${p.w3w?`<dt>what3words</dt><dd>///${esc(p.w3w)}</dd>`:''}</dl>
+    <div class="links"><a class="btn" href="https://www.google.com/maps/search/?api=1&query=${ll}">Google Maps</a>
+    <a class="btn" href="https://www.cyclosm.org/#map=17/${p.lat}/${p.lon}/cyclosm">CyclOSM</a>
+    <a class="btn" href="https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lon}#map=17/${p.lat}/${p.lon}">OpenStreetMap</a>
+    ${/^https:\/\//.test(p.gm)?`<a class="btn" href="${esc(p.gm)}">Street View</a>`:''}${/^https:\/\//.test(p.ln)?`<a class="btn" href="${esc(p.ln)}">Shared photos</a>`:''}</div>`;
+  const g=$('#gal');if(g)g.onclick=e=>{const b=e.target.closest('button');if(b)lbOpen(p,+b.dataset.i)};
+  $('#sheet').classList.add('open');$('#sheet').setAttribute('aria-hidden','false');
+  if(fly)map.flyTo([p.lat,p.lon],Math.max(map.getZoom(),15),{duration:.8});
+  draw();
+}
+function close(){$('#sheet').classList.remove('open');$('#sheet').setAttribute('aria-hidden','true');sel=null;history.replaceState(null,'',location.pathname+location.search);draw()}
+$('#sx').onclick=close;
+
+let lbP=null,lbI=0;
+function lbShow(){const x=lbP.ph[lbI];$('#lbImg').src=x.f||x.t;$('#lbImg').alt=`${lbP.id} photo ${lbI+1}`;$('#lbCap').textContent=lbP.id+(x.d?' · '+x.d:'');$('#lbN').textContent=`${lbI+1} of ${lbP.ph.length}`}
+function lbOpen(p,i){lbP=p;lbI=i;lbShow();$('#lb').classList.add('open');$('#lbx').focus()}
+$('#lbx').onclick=()=>$('#lb').classList.remove('open');
+$('#lbp').onclick=()=>{lbI=(lbI-1+lbP.ph.length)%lbP.ph.length;lbShow()};
+$('#lbn').onclick=()=>{lbI=(lbI+1)%lbP.ph.length;lbShow()};
+document.addEventListener('keydown',e=>{
+  if($('#lb').classList.contains('open')){if(e.key==='Escape')$('#lbx').click();if(e.key==='ArrowLeft')$('#lbp').click();if(e.key==='ArrowRight')$('#lbn').click();return}
+  if(e.key==='Escape'&&sel)close()});
+
+function route(){const h=location.hash.slice(1).toLowerCase();const p=h&&P.find(x=>x.id.toLowerCase()===h);if(p)open(p,true)}
+addEventListener('hashchange',route);
+}
+</script>
+</body>
+</html>
