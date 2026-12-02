@@ -54,6 +54,11 @@ ol{margin:6px 0;padding-left:1.3em}
 .msg.err{color:var(--red);font-weight:700}
 .done a{color:var(--ncn);font-weight:700}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.dates{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
+.dates label{font-size:14px;color:var(--mute);font-weight:600}
+.dates .field{margin:4px 0 0}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chip{min-height:40px;padding:0 12px;border:1px solid var(--line);background:var(--bg);border-radius:10px;cursor:pointer;font-weight:600;font-size:14px}
 details summary{cursor:pointer;font-weight:700;min-height:28px}
 :focus-visible{outline:3px solid var(--red);outline-offset:2px}
 </style>
@@ -83,9 +88,11 @@ details summary{cursor:pointer;font-weight:700;min-height:28px}
   </section>
 
   <section class="card" id="daycard" hidden>
-    <h2>Find a day's milepost photos</h2>
-    <p class="note">Looks through every photo on this phone from that day and picks out the ones taken at a milepost.</p>
-    <div class="row"><input class="field" type="date" id="day" aria-label="Day" style="flex:1;margin:0"><button class="btn primary" id="find">Find</button></div>
+    <h2>Find milepost photos by date</h2>
+    <p class="note">Looks through every photo on this phone from those dates and picks out the ones taken at a milepost. For one day, set both dates the same.</p>
+    <div class="dates"><label>From<input class="field" type="date" id="day"></label><label>To<input class="field" type="date" id="day2"></label></div>
+    <div class="chips" id="quick"><button class="chip" data-q="0">Today</button><button class="chip" data-q="1">Yesterday</button><button class="chip" data-q="7">Last 7 days</button><button class="chip" data-q="30">Last 30 days</button></div>
+    <button class="btn primary big" id="find" style="margin-top:10px">Find photos</button>
     <p class="msg" id="dayMsg" aria-live="polite"></p>
   </section>
 
@@ -329,43 +336,67 @@ async function loadAppPhotos(list,src){
   }
   await addFiles(fs,src,null,metas);
 }
-let dayWanted=null;
-function findDay(){
-  const day=$('#day').value;if(!day||!APP)return;
+let dayWanted=null,dayWait=null;
+const MAX_DAYS=93;
+// the app looks through one day at a time; ask it for each day in the range in turn
+window.appDay=list=>{if(dayWait){const r=dayWait;dayWait=null;r(list||[])}};
+const askDay=d=>new Promise(r=>{dayWait=r;APP.findDay(d)});
+function dayRange(){
+  let f=$('#day').value,t=$('#day2').value||f;if(!f)f=t;if(!f)return[];
+  if(t<f)[f,t]=[t,f];
+  const out=[],d=new Date(+f.slice(0,4),+f.slice(5,7)-1,+f.slice(8,10));
+  while(iso(d)<=t&&out.length<MAX_DAYS){out.push(iso(d));d.setDate(d.getDate()+1)}
+  return out;
+}
+async function findDay(){
+  if(!APP||$('#find').disabled)return;
+  const days=dayRange();if(!days.length)return;
   const a=JSON.parse(APP.access());
-  if(!a.media&&!a.partial){dayWanted=day;APP.askAccess();return}
-  $('#dayMsg').className='msg';$('#dayMsg').textContent='Looking through that day\'s photos…';$('#find').disabled=true;
-  APP.findDay(day);
+  if(!a.media&&!a.partial){dayWanted=true;APP.askAccess();return}
+  $('#find').disabled=true;$('#dayMsg').className='msg';
+  const say=t=>{$('#dayMsg').textContent=t};
+  try{
+    const list=[];
+    for(let i=0;i<days.length;i++){
+      say(days.length>1?`Looking through ${fmtDay(days[i])} (day ${i+1} of ${days.length})…`:'Looking through that day\'s photos…');
+      list.push(...await askDay(days[i]));
+    }
+    // where the app couldn't read a location, read it from the photo file here (the same way as Choose photos)
+    const miss=list.filter(p=>p.lat==null);
+    for(let i=0;i<miss.length;i++){
+      const p=miss[i];say(`Checking photo ${i+1} of ${miss.length} for a location…`);
+      try{const r=await fetch('__app/photo/'+encodeURIComponent(p.id),{cache:'no-store'});if(!r.ok)continue;
+        const x=await readExif(new File([await r.blob()],p.name||'photo',{type:p.mime||''}));
+        if(x.lat!=null){p.lat=x.lat;p.lon=x.lon}}catch{}
+    }
+    const nearest=p=>{let b=null,bd=Infinity;for(const q of P){const d=metres(p.lat,p.lon,q.lat,q.lon);if(d<bd){bd=d;b=q}}return{q:b,d:bd}};
+    const gps=list.filter(p=>p.lat!=null);let already=0;const keep=[];
+    for(const p of gps){const n=nearest(p);if(n.d>DAY_M)continue;
+      const nm=`photos/MP${n.q.n}_${stamp(new Date(p.t))}.jpg`;
+      if((n.q.ph||[]).some(x=>x.f===nm)||items.some(i=>i.name===p.name&&i.dt&&+i.dt===p.t)){already++;continue}
+      keep.push(p)}
+    const when=days.length>1?`between ${fmtDay(days[0])} and ${fmtDay(days[days.length-1])}`:`on ${fmtDay(days[0])}`;
+    const posts=new Set(keep.map(p=>nearest(p).q.n)).size;
+    let t=list.length?`${list.length} photo${list.length===1?'':'s'} ${when}: ${keep.length} at milepost${keep.length===1?'':'s'}`+(keep.length?` (${posts} post${posts===1?'':'s'})`:'')+(already?`, ${already} already in your log or below`:'')+'.':`No photos found ${when}.`;
+    const b=JSON.parse(APP.access());
+    if(list.length&&!gps.length)t+=b.loc?' None of them had a location saved.'+(list[0].why?` (${list[0].why.slice(0,160)})`:''):' None came with a location: allow Mileposts to see photo locations (Android Settings › Apps › Mileposts › Permissions › Photos and videos), then try again.';
+    if(b.partial&&!b.media)t+=' The app can only see the photos you selected for it; allow all photos to search whole days.';
+    if(days.length>=MAX_DAYS)t+=` Searches stop after ${MAX_DAYS} days; pick a shorter range for more.`;
+    say(t);
+    await loadAppPhotos(keep,'day');
+  }finally{$('#find').disabled=false}
 }
 window.appAccess=()=>{if(startWanted){startWanted=false;APP.takeShared()}if(!dayWanted)return;const a=JSON.parse(APP.access());dayWanted=null;
   if(a.media||a.partial)findDay();else{$('#dayMsg').className='msg err';$('#dayMsg').textContent='The app needs access to your photos to look through them. You can allow it in Android Settings › Apps › Mileposts › Permissions.'}};
-window.appDay=async(list,day)=>{
-  // where the app couldn't read a location, read it from the photo file here (the same way as Choose photos)
-  const miss=list.filter(p=>p.lat==null);
-  for(let i=0;i<miss.length;i++){
-    const p=miss[i];$('#dayMsg').textContent=`Checking photo ${i+1} of ${miss.length} for a location…`;
-    try{const r=await fetch('__app/photo/'+encodeURIComponent(p.id),{cache:'no-store'});if(!r.ok)continue;
-      const x=await readExif(new File([await r.blob()],p.name||'photo',{type:p.mime||''}));
-      if(x.lat!=null){p.lat=x.lat;p.lon=x.lon}}catch{}
-  }
-  $('#find').disabled=false;
-  const nearest=p=>{let b=null,bd=Infinity;for(const q of P){const d=metres(p.lat,p.lon,q.lat,q.lon);if(d<bd){bd=d;b=q}}return{q:b,d:bd}};
-  const gps=list.filter(p=>p.lat!=null);let already=0;const keep=[];
-  for(const p of gps){const n=nearest(p);if(n.d>DAY_M)continue;
-    const nm=`photos/MP${n.q.n}_${stamp(new Date(p.t))}.jpg`;
-    if((n.q.ph||[]).some(x=>x.f===nm)||items.some(i=>i.name===p.name&&i.dt&&+i.dt===p.t)){already++;continue}
-    keep.push(p)}
-  const a=JSON.parse(APP.access()),d=fmtDay(day);
-  let t=list.length?`${list.length} photo${list.length===1?'':'s'} on ${d}: ${keep.length} at milepost${keep.length===1?'':'s'}`+(already?`, ${already} already in your log or below`:'')+'.':`No photos found on ${d}.`;
-  if(list.length&&!gps.length)t+=a.loc?' None of them had a location saved.'+(list[0].why?` (${list[0].why.slice(0,160)})`:''):' None came with a location: allow Mileposts to see photo locations (Android Settings › Apps › Mileposts › Permissions › Photos and videos), then try again.';
-  if(a.partial&&!a.media)t+=' The app can only see the photos you selected for it; allow all photos to search a whole day.';
-  $('#dayMsg').className='msg';$('#dayMsg').textContent=t;
-  loadAppPhotos(keep,'day');
-};
 const fmtDay=s=>{const m=/^(\d{4})-(\d\d)-(\d\d)$/.exec(s||'');return m?new Date(+m[1],m[2]-1,+m[3]).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'long'}):s};
 setTimeout(()=>{if(APP){
   $('#daycard').hidden=false;
-  const t=new Date();$('#day').value=iso(t);$('#day').max=iso(t);
+  const today=iso(new Date());
+  $('#day').value=$('#day2').value=today;$('#day').max=$('#day2').max=today;
+  $('#day').onchange=()=>{if($('#day2').value<$('#day').value)$('#day2').value=$('#day').value};
+  $('#quick').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const n=+b.dataset.q,d=new Date();
+    if(n===1){d.setDate(d.getDate()-1);$('#day').value=$('#day2').value=iso(d)}
+    else{$('#day2').value=iso(d);d.setDate(d.getDate()-(n?n-1:0));$('#day').value=iso(d)}};
   $('#find').onclick=findDay;
   $('#getApp').hidden=true;
 }else if(/Android/i.test(navigator.userAgent))$('#getApp').hidden=false},0);
