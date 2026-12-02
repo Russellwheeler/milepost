@@ -86,6 +86,7 @@ details summary{cursor:pointer;font-weight:700;min-height:28px}
     <label class="btn primary big" for="files">Choose photos</label>
     <input id="files" type="file" accept="image/jpeg,image/*" multiple hidden>
     <p class="note" id="pickNote">You can pick several at once. Photos with GPS are matched to the nearest post automatically; for any without, type the MP number, and photos taken in the next few minutes get the same number.</p>
+    <p class="note">Or, in Google Photos or Gallery, select the photos, tap <b>Share</b> and choose <b>Mileposts</b>. They'll open here.</p>
   </section>
 
   <div class="cards" id="cards"></div>
@@ -124,7 +125,7 @@ let P=[],byN=new Map(),items=[],busy=false,uid=0;
 fetch('mileposts.json',{cache:'no-cache'}).then(r=>r.json()).then(d=>{
   P=d;P.forEach(p=>byN.set(p.n,p));
   $('#mpl').innerHTML=P.map(p=>`<option value="MP${p.n}">${esc([p.tw,p.co].filter(Boolean).join(', '))}</option>`).join('');
-  items.forEach(match);render();
+  items.forEach(match);render();takeShared();
 }).catch(()=>{$('#pickNote').textContent='Could not load the milepost list. Check your connection and reload.'});
 
 /* ---------- GitHub key ---------- */
@@ -253,10 +254,11 @@ async function makeCopies(file,heic){
 }
 
 /* ---------- picking photos ---------- */
-$('#files').onchange=async e=>{
-  const fs=[...e.target.files];if(!fs.length)return;
+$('#files').onchange=e=>addFiles([...e.target.files],'pick',()=>{e.target.value=''});
+async function addFiles(fs,src,afterCopy){
+  if(!fs.length)return;
   $('#done').hidden=true;
-  const fresh=fs.map(f=>({id:++uid,file:f,name:f.name,state:'load'}));
+  const fresh=fs.map(f=>({id:++uid,file:f,name:f.name,state:'load',src}));
   items.push(...fresh);render();
   // Android only lets the page read picked photos for a short while, and clearing the picker can end it,
   // so take a copy of every photo straight away, before anything else
@@ -265,7 +267,7 @@ $('#files').onchange=async e=>{
     try{it.file=new File([await f.arrayBuffer()],f.name,{type:f.type,lastModified:f.lastModified})}
     catch(err){it.unread=`Android wouldn't let the page open it (${f.type||'unknown type'}, ${(f.size/1e6).toFixed(1)} MB). If it's only in Google Photos online, download it to the phone first, or pick it from Gallery or Files.`}
   }
-  e.target.value='';
+  afterCopy&&afterCopy();
   for(const it of fresh){
     if(it.unread){it.state='bad';it.err=it.unread;it.dt=new Date(it.file.lastModified||Date.now());it.file=null;render();continue}
     try{
@@ -280,7 +282,21 @@ $('#files').onchange=async e=>{
     }catch(err){it.state='bad';it.err=(err&&err.message&&err.message.length>12?err.message+' ':'')+`(${it.file.type||it.name.split('.').pop()||'unknown type'}, ${(it.file.size/1e6).toFixed(1)} MB)`}
     it.file=null;sortItems();autoFollow();render();
   }
-};
+}
+// photos sent here with Android's Share menu (saved by sw.js)
+async function takeShared(){
+  if(!('caches' in self))return;
+  try{
+    const c=await caches.open('mileposts-shared'),keys=await c.keys(),fs=[];
+    for(const k of keys){const r=await c.match(k);if(r){const h=r.headers;
+      fs.push(new File([await r.blob()],decodeURIComponent(h.get('x-name')||'photo.jpg'),{type:h.get('content-type')||'',lastModified:+h.get('x-modified')||Date.now()}))}
+      await c.delete(k)}
+    if(new URLSearchParams(location.search).has('shared'))history.replaceState(null,'','upload.html');
+    if(fs.length)await addFiles(fs,'share');
+    else if(new URLSearchParams(location.search).has('shared'))$('#pickNote').textContent='Nothing arrived from the Share menu. Try again, or use Choose photos.';
+  }catch{}
+}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 // a photo with no location, taken within a few minutes of a matched one, is most likely the same post
 function autoFollow(){
   let prev=null;
@@ -304,7 +320,7 @@ function why(it){
   if(p)return`<span class="why">${where}${it.near?` · ${dist(metres(it.lat,it.lon,p.lat,p.lon))} from where the photo was taken`:''}</span>`;
   if(it.bad)return`<span class="why w">There's no post ${esc(it.bad)}. Type a number from 1 to ${P.length}.</span>`;
   if(it.near)return`<span class="why w">Nearest post is <b>MP${it.near.p.n}</b>, ${dist(it.near.d)} away. Type the number if it's a different one.</span><button class="btn use" data-use="${it.near.p.n}">Use MP${it.near.p.n}</button>`;
-  return`<span class="why w">No location saved in this photo. Type the post number.</span>`;
+  return`<span class="why w">No location ${it.src==='share'?'came with this shared photo':'saved in this photo'}. Type the post number.</span>`;
 }
 function render(){
   $('#cards').innerHTML=items.map(it=>`<div class="pc ${it.state==='bad'?'bad':it.mp?'ok':it.state==='ready'?'need':''}" data-id="${it.id}">
