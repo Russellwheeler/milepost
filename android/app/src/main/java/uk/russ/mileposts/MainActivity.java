@@ -273,17 +273,22 @@ public class MainActivity extends Activity {
         return cr.openFileDescriptor(u, "r");
     }
 
-    /** Adds lat/lon from the photo's EXIF, if it has them. */
+    /** Adds lat/lon from the photo's EXIF, if it has them. Tries the same original stream the page gets first. */
     void addLocation(Uri u, JSONObject o) {
         float[] ll = new float[2];
         boolean found = false;
-        try (ParcelFileDescriptor fd = openFd(u)) {
-            if (fd != null) found = new ExifInterface(fd.getFileDescriptor()).getLatLong(ll);
-        } catch (Exception e) {
-            try (InputStream in = open(u)) { found = new ExifInterface(in).getLatLong(ll); } catch (Exception ignored) { }
+        String why = "";
+        try (InputStream in = new java.io.BufferedInputStream(open(u), 1 << 16)) {
+            found = new ExifInterface(in).getLatLong(ll);
+        } catch (Exception e) { why = "stream: " + e; }
+        if (!found) {
+            try (ParcelFileDescriptor fd = openFd(u)) {
+                if (fd != null) found = new ExifInterface(fd.getFileDescriptor()).getLatLong(ll);
+            } catch (Exception e) { why += " fd: " + e; }
         }
         try {
             if (found && !(ll[0] == 0 && ll[1] == 0)) { o.put("lat", (double) ll[0]); o.put("lon", (double) ll[1]); }
+            else if (!why.isEmpty()) o.put("why", why);
         } catch (Exception ignored) { }
     }
 

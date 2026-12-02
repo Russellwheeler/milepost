@@ -339,7 +339,15 @@ function findDay(){
 }
 window.appAccess=()=>{if(startWanted){startWanted=false;APP.takeShared()}if(!dayWanted)return;const a=JSON.parse(APP.access());dayWanted=null;
   if(a.media||a.partial)findDay();else{$('#dayMsg').className='msg err';$('#dayMsg').textContent='The app needs access to your photos to look through them. You can allow it in Android Settings › Apps › Mileposts › Permissions.'}};
-window.appDay=(list,day)=>{
+window.appDay=async(list,day)=>{
+  // where the app couldn't read a location, read it from the photo file here (the same way as Choose photos)
+  const miss=list.filter(p=>p.lat==null);
+  for(let i=0;i<miss.length;i++){
+    const p=miss[i];$('#dayMsg').textContent=`Checking photo ${i+1} of ${miss.length} for a location…`;
+    try{const r=await fetch('__app/photo/'+encodeURIComponent(p.id),{cache:'no-store'});if(!r.ok)continue;
+      const x=await readExif(new File([await r.blob()],p.name||'photo',{type:p.mime||''}));
+      if(x.lat!=null){p.lat=x.lat;p.lon=x.lon}}catch{}
+  }
   $('#find').disabled=false;
   const nearest=p=>{let b=null,bd=Infinity;for(const q of P){const d=metres(p.lat,p.lon,q.lat,q.lon);if(d<bd){bd=d;b=q}}return{q:b,d:bd}};
   const gps=list.filter(p=>p.lat!=null);let already=0;const keep=[];
@@ -349,7 +357,7 @@ window.appDay=(list,day)=>{
     keep.push(p)}
   const a=JSON.parse(APP.access()),d=fmtDay(day);
   let t=list.length?`${list.length} photo${list.length===1?'':'s'} on ${d}: ${keep.length} at milepost${keep.length===1?'':'s'}`+(already?`, ${already} already in your log or below`:'')+'.':`No photos found on ${d}.`;
-  if(list.length&&!gps.length)t+=a.loc?' None of them had a location saved.':' None came with a location: allow Mileposts to see photo locations (Android Settings › Apps › Mileposts › Permissions › Photos and videos), then try again.';
+  if(list.length&&!gps.length)t+=a.loc?' None of them had a location saved.'+(list[0].why?` (${list[0].why.slice(0,160)})`:''):' None came with a location: allow Mileposts to see photo locations (Android Settings › Apps › Mileposts › Permissions › Photos and videos), then try again.';
   if(a.partial&&!a.media)t+=' The app can only see the photos you selected for it; allow all photos to search a whole day.';
   $('#dayMsg').className='msg';$('#dayMsg').textContent=t;
   loadAppPhotos(keep,'day');
