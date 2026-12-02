@@ -21,6 +21,6 @@ self.addEventListener('fetch',e=>{
     })());
     return;
   }
-  if(e.request.method!=='GET'||u.origin!==location.origin)return;
+  if(e.request.method!=='GET'||u.origin!==location.origin||u.pathname.includes('/__app/'))return;  // __app: photos served by the Android app
   e.respondWith(fetch(e.request).then(r=>{const k=r.clone();caches.open(C).then(c=>c.put(e.request,k));return r}).catch(()=>caches.match(e.request)));
 });

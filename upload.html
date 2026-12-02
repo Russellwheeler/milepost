@@ -82,11 +82,19 @@ details summary{cursor:pointer;font-weight:700;min-height:28px}
     <p class="note">The key stays on this device only. It can only touch the milepost repo.</p>
   </section>
 
+  <section class="card" id="daycard" hidden>
+    <h2>Find a day's milepost photos</h2>
+    <p class="note">Looks through every photo on this phone from that day and picks out the ones taken at a milepost.</p>
+    <div class="row"><input class="field" type="date" id="day" aria-label="Day" style="flex:1;margin:0"><button class="btn primary" id="find">Find</button></div>
+    <p class="msg" id="dayMsg" aria-live="polite"></p>
+  </section>
+
   <section class="card" id="pick">
     <label class="btn primary big" for="files">Choose photos</label>
     <input id="files" type="file" accept="image/jpeg,image/*" multiple hidden>
     <p class="note" id="pickNote">You can pick several at once. Photos with GPS are matched to the nearest post automatically; for any without, type the MP number, and photos taken in the next few minutes get the same number.</p>
     <p class="note">Or, in Google Photos or Gallery, select the photos, tap <b>Share</b> and choose <b>Mileposts</b>. They'll open here.</p>
+    <p class="note" id="getApp" hidden>Android removes photo locations before a website sees them. The <a href="https://github.com/Russellwheeler/milepost/releases/download/app/mileposts.apk">Mileposts Android app</a> can read them, and can find a whole day's milepost photos for you.</p>
   </section>
 
   <div class="cards" id="cards"></div>
@@ -119,13 +127,14 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}},del(k){try{localStorage.removeItem(k)}catch{}}};
 let tok=store.get('mp-gh-token')||'';
+const APP=window.MilepostApp||null;
 let P=[],byN=new Map(),items=[],busy=false,uid=0;
 
 /* ---------- posts list ---------- */
 fetch('mileposts.json',{cache:'no-cache'}).then(r=>r.json()).then(d=>{
   P=d;P.forEach(p=>byN.set(p.n,p));
   $('#mpl').innerHTML=P.map(p=>`<option value="MP${p.n}">${esc([p.tw,p.co].filter(Boolean).join(', '))}</option>`).join('');
-  items.forEach(match);render();takeShared();
+  items.forEach(match);render();takeShared();if(APP)appStart();
 }).catch(()=>{$('#pickNote').textContent='Could not load the milepost list. Check your connection and reload.'});
 
 /* ---------- GitHub key ---------- */
@@ -255,15 +264,16 @@ async function makeCopies(file,heic){
 
 /* ---------- picking photos ---------- */
 $('#files').onchange=e=>addFiles([...e.target.files],'pick',()=>{e.target.value=''});
-async function addFiles(fs,src,afterCopy){
+async function addFiles(fs,src,afterCopy,metas){
   if(!fs.length)return;
   $('#done').hidden=true;
-  const fresh=fs.map(f=>({id:++uid,file:f,name:f.name,state:'load',src}));
+  const fresh=fs.map((f,i)=>({id:++uid,file:f,name:f.name,state:'load',src,meta:metas&&metas[i]}));
   items.push(...fresh);render();
   // Android only lets the page read picked photos for a short while, and clearing the picker can end it,
   // so take a copy of every photo straight away, before anything else
   for(const it of fresh){
     const f=it.file;
+    if(it.meta&&it.meta.fail){it.unread="The app couldn't open this photo.";continue}
     try{it.file=new File([await f.arrayBuffer()],f.name,{type:f.type,lastModified:f.lastModified})}
     catch(err){it.unread=`Android wouldn't let the page open it (${f.type||'unknown type'}, ${(f.size/1e6).toFixed(1)} MB). If it's only in Google Photos online, download it to the phone first, or pick it from Gallery or Files.`}
   }
@@ -271,8 +281,9 @@ async function addFiles(fs,src,afterCopy){
   for(const it of fresh){
     if(it.unread){it.state='bad';it.err=it.unread;it.dt=new Date(it.file.lastModified||Date.now());it.file=null;render();continue}
     try{
-      const x=await readExif(it.file);
-      it.dt=parseDT(x.dt)||new Date(it.file.lastModified||Date.now());
+      const x=await readExif(it.file),m=it.meta;
+      if(m&&m.lat!=null&&x.lat==null){x.lat=m.lat;x.lon=m.lon}   // the app reads the location itself (also for HEIC)
+      it.dt=parseDT(x.dt)||(m&&m.t?new Date(m.t):null)||new Date(it.file.lastModified||Date.now());
       it.hasDT=!!parseDT(x.dt);
       if(x.lat!=null){it.lat=x.lat;it.lon=x.lon}
       it.heic=x.heic||/\.hei[cf]$/i.test(it.name)||/hei[cf]/i.test(it.file.type);
@@ -297,6 +308,59 @@ async function takeShared(){
   }catch{}
 }
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+/* ---------- inside the Mileposts Android app ----------
+   The app can read photo locations (a website can't), finds a day's photos itself and serves the
+   original files at __app/photo/<id>. It calls the window.app* functions below. */
+const DAY_M=400;
+let startWanted=false;
+// the app needs photo permission first, or shared photos arrive without their location
+function appStart(){const a=JSON.parse(APP.access());if(a.loc&&(a.media||a.partial))APP.takeShared();else{startWanted=true;APP.askAccess()}}
+window.appPull=()=>APP&&appStart();
+window.appPhotos=(list,src)=>loadAppPhotos(list||[],src||'share');
+async function loadAppPhotos(list,src){
+  if(!list.length)return;
+  const fs=[],metas=[];
+  for(const p of list){
+    let f;try{const r=await fetch('__app/photo/'+encodeURIComponent(p.id),{cache:'no-store'});if(!r.ok)throw 0;
+      f=new File([await r.blob()],p.name||'photo.jpg',{type:p.mime||'image/jpeg',lastModified:p.t||Date.now()})}
+    catch{f=new File([],p.name||'photo.jpg');p.fail=true}
+    fs.push(f);metas.push(p);
+  }
+  await addFiles(fs,src,null,metas);
+}
+let dayWanted=null;
+function findDay(){
+  const day=$('#day').value;if(!day||!APP)return;
+  const a=JSON.parse(APP.access());
+  if(!a.media&&!a.partial){dayWanted=day;APP.askAccess();return}
+  $('#dayMsg').className='msg';$('#dayMsg').textContent='Looking through that day\'s photos…';$('#find').disabled=true;
+  APP.findDay(day);
+}
+window.appAccess=()=>{if(startWanted){startWanted=false;APP.takeShared()}if(!dayWanted)return;const a=JSON.parse(APP.access());dayWanted=null;
+  if(a.media||a.partial)findDay();else{$('#dayMsg').className='msg err';$('#dayMsg').textContent='The app needs access to your photos to look through them. You can allow it in Android Settings › Apps › Mileposts › Permissions.'}};
+window.appDay=(list,day)=>{
+  $('#find').disabled=false;
+  const nearest=p=>{let b=null,bd=Infinity;for(const q of P){const d=metres(p.lat,p.lon,q.lat,q.lon);if(d<bd){bd=d;b=q}}return{q:b,d:bd}};
+  const gps=list.filter(p=>p.lat!=null);let already=0;const keep=[];
+  for(const p of gps){const n=nearest(p);if(n.d>DAY_M)continue;
+    const nm=`photos/MP${n.q.n}_${stamp(new Date(p.t))}.jpg`;
+    if((n.q.ph||[]).some(x=>x.f===nm)||items.some(i=>i.name===p.name&&i.dt&&+i.dt===p.t)){already++;continue}
+    keep.push(p)}
+  const a=JSON.parse(APP.access()),d=fmtDay(day);
+  let t=list.length?`${list.length} photo${list.length===1?'':'s'} on ${d}: ${keep.length} at milepost${keep.length===1?'':'s'}`+(already?`, ${already} already in your log or below`:'')+'.':`No photos found on ${d}.`;
+  if(list.length&&!gps.length)t+=a.loc?' None of them had a location saved.':' None came with a location: allow Mileposts to see photo locations (Android Settings › Apps › Mileposts › Permissions › Photos and videos), then try again.';
+  if(a.partial&&!a.media)t+=' The app can only see the photos you selected for it; allow all photos to search a whole day.';
+  $('#dayMsg').className='msg';$('#dayMsg').textContent=t;
+  loadAppPhotos(keep,'day');
+};
+const fmtDay=s=>{const m=/^(\d{4})-(\d\d)-(\d\d)$/.exec(s||'');return m?new Date(+m[1],m[2]-1,+m[3]).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'long'}):s};
+setTimeout(()=>{if(APP){
+  $('#daycard').hidden=false;
+  const t=new Date();$('#day').value=iso(t);$('#day').max=iso(t);
+  $('#find').onclick=findDay;
+  $('#getApp').hidden=true;
+}else if(/Android/i.test(navigator.userAgent))$('#getApp').hidden=false},0);
 // a photo with no location, taken within a few minutes of a matched one, is most likely the same post
 function autoFollow(){
   let prev=null;
@@ -320,7 +384,7 @@ function why(it){
   if(p)return`<span class="why">${where}${it.near?` · ${dist(metres(it.lat,it.lon,p.lat,p.lon))} from where the photo was taken`:''}</span>`;
   if(it.bad)return`<span class="why w">There's no post ${esc(it.bad)}. Type a number from 1 to ${P.length}.</span>`;
   if(it.near)return`<span class="why w">Nearest post is <b>MP${it.near.p.n}</b>, ${dist(it.near.d)} away. Type the number if it's a different one.</span><button class="btn use" data-use="${it.near.p.n}">Use MP${it.near.p.n}</button>`;
-  return`<span class="why w">No location ${it.src==='share'?'came with this shared photo':'saved in this photo'}. Type the post number.</span>`;
+  return`<span class="why w">No location ${APP?'in this photo':it.src==='share'?'came with this shared photo':'saved in this photo'}. Type the post number.</span>`;
 }
 function render(){
   $('#cards').innerHTML=items.map(it=>`<div class="pc ${it.state==='bad'?'bad':it.mp?'ok':it.state==='ready'?'need':''}" data-id="${it.id}">

@@ -1,0 +1,40 @@
+plugins {
+    id 'com.android.application'
+}
+
+def run = (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int
+
+android {
+    namespace 'uk.russ.mileposts'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'uk.russ.mileposts'
+        minSdk 29          // Android 10: needed to read photo locations
+        targetSdk 34
+        versionCode run
+        versionName "1.${run}"
+    }
+
+    signingConfigs {
+        release {
+            // set by the GitHub build (see .github/workflows/android.yml)
+            storeFile file(System.getenv('KS_FILE') ?: 'missing.jks')
+            storePassword System.getenv('KS_PASS')
+            keyAlias 'mileposts'
+            keyPassword System.getenv('KS_PASS')
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
