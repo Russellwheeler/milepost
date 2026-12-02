@@ -275,14 +275,15 @@ public class MainActivity extends Activity {
 
     /** Adds lat/lon from the photo's EXIF, if it has them. */
     void addLocation(Uri u, JSONObject o) {
-        double[] ll = null;
+        float[] ll = new float[2];
+        boolean found = false;
         try (ParcelFileDescriptor fd = openFd(u)) {
-            if (fd != null) ll = new ExifInterface(fd.getFileDescriptor()).getLatLong();
+            if (fd != null) found = new ExifInterface(fd.getFileDescriptor()).getLatLong(ll);
         } catch (Exception e) {
-            try (InputStream in = open(u)) { ll = new ExifInterface(in).getLatLong(); } catch (Exception ignored) { }
+            try (InputStream in = open(u)) { found = new ExifInterface(in).getLatLong(ll); } catch (Exception ignored) { }
         }
         try {
-            if (ll != null && ll.length == 2 && !(ll[0] == 0 && ll[1] == 0)) { o.put("lat", ll[0]); o.put("lon", ll[1]); }
+            if (found && !(ll[0] == 0 && ll[1] == 0)) { o.put("lat", (double) ll[0]); o.put("lon", (double) ll[1]); }
         } catch (Exception ignored) { }
     }
 
