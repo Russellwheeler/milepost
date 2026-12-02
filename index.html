@@ -271,6 +271,14 @@ function route(){const h=location.hash.slice(1).toLowerCase();const p=h&&P.find(
 addEventListener('hashchange',route);
 // coming back to the map (e.g. after adding photos) can show a stored copy of the page: reload it so new photos appear
 addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+// the app (and a phone browser) can keep this page open for days: whenever it comes back into view,
+// check GitHub for a newer milepost list and reload if there is one
+let lastJson=null,lastCheck=Date.now();
+fetch('mileposts.json',{cache:'no-cache'}).then(r=>r.text()).then(t=>{lastJson=t}).catch(()=>{});
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState!=='visible'||Date.now()-lastCheck<15000)return;lastCheck=Date.now();
+  fetch('mileposts.json',{cache:'no-cache'}).then(r=>r.text()).then(t=>{if(lastJson&&t!==lastJson&&!$('#lb').classList.contains('open'))location.reload();lastJson=t}).catch(()=>{});
+});
 }
 </script>
 </body>
