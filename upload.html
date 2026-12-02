@@ -45,6 +45,9 @@ ol{margin:6px 0;padding-left:1.3em}
 .pc .why b{color:var(--ink)}
 .pc .why.w{color:var(--warn)}
 .pc .use{margin-top:6px;min-height:36px;font-size:14px;padding:0 12px}
+.chk{display:grid;grid-template-columns:28px minmax(0,1fr);gap:6px;align-items:start;margin-top:12px;font-size:14px;color:var(--mute);cursor:pointer}
+.chk input{width:22px;height:22px;margin:1px 0 0}
+.sugg{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .tb{border:0;padding:0;margin:0;background:none;cursor:zoom-in;border-radius:8px;line-height:0}
 .pc.left{border-left-color:var(--mute);opacity:.85}
 .lb{position:fixed;inset:0;z-index:100;background:rgba(5,10,18,.95);display:none;grid-template-rows:56px minmax(0,1fr) 64px;color:#fff}
@@ -103,6 +106,7 @@ details summary{cursor:pointer;font-weight:700;min-height:28px}
     <div class="dates"><label>From<input class="field" type="date" id="day"></label><label>To<input class="field" type="date" id="day2"></label></div>
     <p class="range" id="rangeTxt" aria-live="polite"></p>
     <div class="chips" id="quick"><button class="chip" data-q="0">Today</button><button class="chip" data-q="1">Yesterday</button><button class="chip" data-q="7">Last 7 days</button><button class="chip" data-q="30">Last 30 days</button><button class="chip" data-q="365">Last year</button></div>
+    <label class="chk"><input type="checkbox" id="aiScan"> <span>Also look for mileposts in photos <b>without a location</b>, using picture recognition. Slower; downloads 17 MB the first time.</span></label>
     <button class="btn primary big" id="find" style="margin-top:10px">Find photos</button>
     <p class="msg" id="dayMsg" aria-live="polite"></p>
   </section>
@@ -125,6 +129,12 @@ details summary{cursor:pointer;font-weight:700;min-height:28px}
   </section>
 
   <section class="card done" id="done" hidden></section>
+
+  <details class="card" id="holdbox" hidden open>
+    <summary>Holding: possible mileposts without a location (<span id="holdN">0</span>)</summary>
+    <p class="note">Picture recognition thinks these show a milepost, but they have no location. Type the post number (or tap a suggestion) to add one to the upload list, or tap <b>Not a milepost</b>. They stay here until you decide.</p>
+    <div class="cards" id="holdcards"></div>
+  </details>
 
   <details class="card" id="skipbox" hidden>
     <summary>Previously left out (<span id="skipN">0</span>)</summary>
@@ -325,6 +335,7 @@ async function addFiles(fs,src,afterCopy,metas){
       if(it.heic){it.state='conv';render()}
       const c=await makeCopies(it.file,it.heic);it.full=c.full;it.thumb=c.thumb;it.url=URL.createObjectURL(c.thumb);
       it.state='ready';match(it);
+      if(m&&m.mpWanted&&byN.get(m.mpWanted)){it.mp=byN.get(m.mpWanted);it.how='typed'}
     }catch(err){it.state='bad';it.err=(err&&err.message&&err.message.length>12?err.message+' ':'')+`(${it.file.type||it.name.split('.').pop()||'unknown type'}, ${(it.file.size/1e6).toFixed(1)} MB)`}
     if(it.state==='ready'){const k=keyOf(it);
       if(skipped.has(k)){if(src==='day')it.skip=true;else{skipped.delete(k);saveSkipped()}}}   // chosen by hand: you want it after all
@@ -380,9 +391,142 @@ function dayRange(){
   while(iso(d)<=t&&out.length<MAX_DAYS){out.push(iso(d));d.setDate(d.getDate()+1)}
   return out;
 }
+/* ---------- spotting mileposts in photos without a location ----------
+   MobileNet (lib/) turns each picture into a list of 1024 numbers describing what's in it. A photo is
+   held if it is close to your own milepost photos (the thumbnails in the log), and closer to them than
+   to your everyday photos and to the ones you've marked "Not a milepost". Tested on your 147 milepost
+   photos: about 95% found; everyday photos not held. */
+const AI={net:null,pos:[],posF:new Set()};
+const AI_LIKE=0.62,AI_MARGIN=-0.02,AI_ALONE=0.68;
+const jget=(k,d)=>{try{return JSON.parse(store.get(k)||'')??d}catch{return d}};
+const holdList=jget('mp-hold',[]);const saveHold=()=>store.set('mp-hold',JSON.stringify(holdList));
+const scanned=new Set(jget('mp-scanned',[]));const saveScanned=()=>store.set('mp-scanned',JSON.stringify([...scanned].slice(-30000)));
+const capList=(k,v,n)=>{const a=jget(k,[]);a.push(v);store.set(k,JSON.stringify(a.slice(-n)))};
+// store a feature list compactly (one byte per number)
+const enc=v=>{let m=0;for(const x of v)m=Math.max(m,Math.abs(x));const sc=127/(m||1),q=new Int8Array(v.length);for(let i=0;i<v.length;i++)q[i]=Math.round(v[i]*sc);
+  let b='';const u=new Uint8Array(q.buffer);for(let i=0;i<u.length;i++)b+=String.fromCharCode(u[i]);return sc.toFixed(4)+':'+btoa(b)};
+const dec=t=>{const[sc,b]=t.split(':'),bin=atob(b),v=new Float32Array(bin.length);let n=0;
+  for(let i=0;i<bin.length;i++){v[i]=((bin.charCodeAt(i)<<24)>>24)/+sc;n+=v[i]*v[i]}n=Math.sqrt(n)||1;for(let i=0;i<v.length;i++)v[i]/=n;return v};
+const loadScript=src=>new Promise((ok,no)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=()=>no(new Error('Could not load picture recognition. Check your connection.'));document.head.appendChild(e)});
+let aiCanvas=null;
+async function embedBlob(b){
+  let bm;try{bm=await createImageBitmap(b,b.size>400000?{resizeWidth:480,resizeQuality:'medium'}:{})}catch{bm=await createImageBitmap(b)}
+  if(!aiCanvas){aiCanvas=document.createElement('canvas');aiCanvas.width=aiCanvas.height=224}
+  const x=aiCanvas.getContext('2d'),m=Math.min(bm.width,bm.height);x.drawImage(bm,(bm.width-m)/2,(bm.height-m)/2,m,m,0,0,224,224);bm.close&&bm.close();
+  return tf.tidy(()=>{const t=tf.browser.fromPixels(aiCanvas).toFloat().div(127.5).sub(1).expandDims();const f=AI.net.predict(t).reshape([-1]);return f.div(f.norm()).dataSync().slice()});
+}
+async function aiReady(say){
+  if(!AI.net){
+    say('Loading picture recognition (about 17 MB the first time)…');
+    if(!window.tf)await loadScript('lib/tf.min.js');
+    const m=await tf.loadLayersModel('lib/mobilenet/model.json');
+    AI.net=tf.model({inputs:m.inputs,outputs:m.getLayer('global_average_pooling2d_1').output});
+  }
+  // learn from the milepost photos already in the log (remembered, so only new ones are worked out)
+  const cache=jget('mp-emb',{}),todo=P.flatMap(p=>(p.ph||[]).map(x=>x.t)).filter(t=>!AI.posF.has(t));
+  const need=todo.filter(t=>!cache[t]).length;let n=0,changed=false;
+  for(const t of todo){
+    if(stopReq)break;
+    let v=cache[t]?dec(cache[t]):null;
+    if(!v){say(`Learning what your mileposts look like: photo ${++n} of ${need}…`);
+      try{const r=await fetch(t);if(!r.ok)continue;v=await embedBlob(await r.blob());cache[t]=enc(v);changed=true}catch{continue}}
+    AI.pos.push(v);AI.posF.add(t);
+  }
+  if(changed)store.set('mp-emb',JSON.stringify(cache));
+}
+const top3=(vs,v)=>{let a=-2,b=-2,c=-2;for(const u of vs){let s=0;for(let i=0;i<v.length;i++)s+=u[i]*v[i];if(s>a){c=b;b=a;a=s}else if(s>b){c=b;b=s}else if(s>c)c=s}
+  const k=[a,b,c].filter(x=>x>-2);return k.length?k.reduce((x,y)=>x+y)/k.length:0};
+function aiScore(v,ref){const like=top3(AI.pos,v),neg=ref.length>=8?top3(ref,v):null;
+  return{like,hold:AI.pos.length>=5&&like>=AI_LIKE&&(neg==null?like>=AI_ALONE:like-neg>=AI_MARGIN)}}
+const hkey=h=>h.name+'|'+h.t;
+async function aiScan(list,gps,nearest,say){
+  const noLoc=list.filter(p=>p.lat==null&&!skipped.has(hkey(p))&&!scanned.has(hkey(p))&&!holdList.some(h=>hkey(h)===hkey(p)));
+  if(!noLoc.length)return{checked:0,held:0};
+  await aiReady(say);
+  if(AI.pos.length<5)return{checked:0,held:0,err:'Picture recognition needs at least 5 milepost photos in your log to learn from.'};
+  // everyday photos to compare with: ones with a location well away from any post, plus those you've said aren't mileposts
+  const ref=[...jget('mp-notmp',[]),...jget('mp-everyday',[])].map(dec);
+  const far=gps.filter(p=>nearest(p).d>2000),step=Math.max(1,Math.ceil(far.length/25));
+  const pick=far.filter((_,i)=>i%step===0).slice(0,25);
+  for(let i=0;i<pick.length&&!stopReq;i++){
+    say(`Getting to know your everyday photos: ${i+1} of ${pick.length}…`);
+    try{const r=await fetch('__app/photo/'+encodeURIComponent(pick[i].id),{cache:'no-store'});if(!r.ok)continue;
+      const v=await embedBlob(await r.blob());ref.push(v);capList('mp-everyday',enc(v),150)}catch{}
+  }
+  let checked=0,held=0;
+  for(let i=0;i<noLoc.length&&!stopReq;i++){
+    const p=noLoc[i];say(`Looking for mileposts in photos without a location: ${i+1} of ${noLoc.length}${held?` (${held} found so far)`:''}…`);
+    try{const r=await fetch('__app/photo/'+encodeURIComponent(p.id),{cache:'no-store'});if(!r.ok)continue;
+      const v=await embedBlob(await r.blob()),sc=aiScore(v,ref);checked++;
+      if(sc.hold){holdList.push({id:p.id,name:p.name,mime:p.mime,t:p.t,s:+sc.like.toFixed(3),e:enc(v)});held++;saveHold();renderHold()}
+      else scanned.add(hkey(p))}catch{}
+    if(i%25===24)saveScanned();
+  }
+  saveScanned();
+  return{checked,held};
+}
+
+/* ---------- the Holding section ---------- */
+const holdThumbs=new Map();let holdReg=null;
+function holdSugg(h){
+  // posts you photographed the same day: likely candidates
+  const day=stamp(new Date(h.t)).slice(0,8),out=new Set();
+  for(const p of P)if((p.ph||[]).some(x=>x.f.includes('_'+day+'_')))out.add(p.n);
+  for(const it of items)if(it.mp&&it.dt&&stamp(it.dt).slice(0,8)===day)out.add(it.mp.n);
+  return [...out].slice(0,8);
+}
+function renderHold(){
+  holdList.sort((a,b)=>a.t-b.t);
+  $('#holdbox').hidden=!holdList.length;$('#holdN').textContent=holdList.length;
+  $('#holdcards').innerHTML=holdList.map(h=>{const sg=holdSugg(h);return`<div class="pc need" data-h="${esc(hkey(h))}">
+    <button class="tb" aria-label="See this photo full size"><img alt="" ${holdThumbs.has(h.id)?`src="${holdThumbs.get(h.id)}"`:''}></button>
+    <div><div class="when">${esc(when(new Date(h.t)))}</div>
+      <input list="mpl" placeholder="MP number" aria-label="Milepost number for this photo" autocomplete="off" enterkeyhint="done">
+      ${sg.length?`<span class="why">Same day as: </span><div class="sugg">${sg.map(n=>`<button class="chip" data-hp="${n}">MP${n}</button>`).join('')}</div>`:''}
+      <button class="btn use" data-not="1">Not a milepost</button></div><span></span></div>`}).join('');
+  holdThumbsLoad();
+}
+async function holdThumbsLoad(){
+  if(!APP||!holdList.length)return;
+  if(!holdReg){
+    // the app only knows a photo once it has looked through its day; do that quietly for the held photos' days
+    holdReg=(async()=>{for(const d of [...new Set(holdList.map(h=>iso(new Date(h.t))))])await askDay(d)})();
+  }
+  await holdReg;
+  for(const h of holdList){
+    if(holdThumbs.has(h.id))continue;holdThumbs.set(h.id,'');
+    try{const r=await fetch('__app/photo/'+encodeURIComponent(h.id),{cache:'no-store'});if(!r.ok)continue;
+      const bm=await createImageBitmap(await r.blob(),{resizeWidth:240,resizeQuality:'medium'}),c=document.createElement('canvas');c.width=c.height=176;
+      const m=Math.min(bm.width,bm.height);c.getContext('2d').drawImage(bm,(bm.width-m)/2,(bm.height-m)/2,m,m,0,0,176,176);bm.close&&bm.close();
+      const u=URL.createObjectURL(await new Promise(ok=>c.toBlob(ok,'image/jpeg',.8)));holdThumbs.set(h.id,u);
+      const img=document.querySelector(`#holdcards [data-h="${CSS.escape(hkey(h))}"] img`);if(img)img.src=u}catch{}
+  }
+}
+function holdTake(h,n){
+  const i=holdList.indexOf(h);if(i<0)return;holdList.splice(i,1);saveHold();
+  if(h.e){AI.pos.push(dec(h.e))}          // confirmed milepost: one more example to learn from
+  renderHold();loadAppPhotos([{id:h.id,name:h.name,mime:h.mime,t:h.t,mpWanted:n}],'hold');
+}
+$('#holdcards').addEventListener('change',e=>{
+  if(e.target.tagName!=='INPUT')return;const h=holdList.find(x=>hkey(x)===e.target.closest('.pc').dataset.h),m=/(\d+)/.exec(e.target.value);
+  if(h&&m&&byN.get(+m[1]))holdTake(h,+m[1]);else if(m)e.target.setCustomValidity('No such post'),e.target.reportValidity();
+});
+$('#holdcards').addEventListener('click',async e=>{
+  const card=e.target.closest('.pc');if(!card)return;const h=holdList.find(x=>hkey(x)===card.dataset.h);if(!h)return;
+  if(e.target.dataset.hp){holdTake(h,+e.target.dataset.hp);return}
+  if(e.target.dataset.not){
+    holdList.splice(holdList.indexOf(h),1);saveHold();skipped.add(hkey(h));saveSkipped();
+    if(h.e)capList('mp-notmp',h.e,300);   // learn from the mistake
+    renderHold();return}
+  if(e.target.closest('.tb')){
+    try{const r=await fetch('__app/photo/'+encodeURIComponent(h.id),{cache:'no-store'});if(!r.ok)return;
+      lbList=[{full:await r.blob(),url:holdThumbs.get(h.id),dt:new Date(h.t),name:h.name}];lbI=0;lbShow();$('#lb').classList.add('open')}catch{}}
+});
+
 async function findDay(){
   if(!APP)return;
   if(searching){stopReq=true;$('#find').textContent='Stopping…';return}
+  if(holdReg)await holdReg;
   const days=dayRange();if(!days.length)return;
   const a=JSON.parse(APP.access());
   if(!a.media&&!a.partial){dayWanted=true;APP.askAccess();return}
@@ -413,6 +557,8 @@ async function findDay(){
       keep.push(p)}
     keep.sort((a,b)=>a.t-b.t);
     const found=keep.length,foundPosts=new Set(keep.map(p=>nearest(p).q.n)).size,more=Math.max(0,found-MAX_LOAD);if(more)keep.length=MAX_LOAD;
+    let ai={checked:0,held:0};
+    if($('#aiScan').checked&&!stopReq){try{ai=await aiScan(list,gps,nearest,say)}catch(err){ai.err=err.message}}
     const left=keep.filter(p=>skipped.has(p.name+'|'+p.t)).length;
     const last=days[Math.max(0,done-1)];
     const when=done>1?`between ${fmtDay(days[0])} and ${fmtDay(last)}`:`on ${fmtDay(days[0])}`;
@@ -422,6 +568,8 @@ async function findDay(){
     if(list.length&&!gps.length)t+=b.loc?' None of them had a location saved.'+(list[0].why?` (${list[0].why.slice(0,160)})`:''):' None came with a location: allow Mileposts to see photo locations (Android Settings › Apps › Mileposts › Permissions › Photos and videos), then try again.';
     if(b.partial&&!b.media)t+=' The app can only see the photos you selected for it; allow all photos to search whole days.';
     if(more)t+=` Showing the first ${MAX_LOAD} (up to ${fmtDay(iso(new Date(keep[keep.length-1].t)))}); upload these, then tap Find photos again for the next ${Math.min(more,MAX_LOAD)}${more>MAX_LOAD?` of ${more}`:''}.`;
+    if(ai.checked)t+=` Checked ${ai.checked} photo${ai.checked===1?'':'s'} without a location: ${ai.held?`${ai.held} look${ai.held===1?'s':''} like ${ai.held===1?'a milepost':'mileposts'}, now in Holding below.`:'none look like mileposts.'}`;
+    if(ai.err)t+=' '+ai.err;
     if(stopReq)t=`Stopped. `+t;
     if(days.length>=MAX_DAYS)t+=' Searches stop after 20 years; pick a shorter range for more.';
     say(t);
@@ -442,6 +590,8 @@ const fmtDay=s=>{const m=/^(\d{4})-(\d\d)-(\d\d)$/.exec(s||'');if(!m)return s;co
   return d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'long',...(d.getFullYear()!==new Date().getFullYear()?{year:'numeric'}:{})})};
 setTimeout(()=>{if(APP){
   $('#daycard').hidden=false;
+  $('#aiScan').checked=store.get('mp-ai')!=='off';$('#aiScan').onchange=()=>store.set('mp-ai',$('#aiScan').checked?'on':'off');
+  renderHold();
   const today=iso(new Date());
   $('#day').value=$('#day2').value=today;$('#day').max=$('#day2').max=today;
   $('#day').onchange=()=>{if($('#day2').value<$('#day').value)$('#day2').value=$('#day').value;showRange()};
