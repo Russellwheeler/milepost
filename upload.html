@@ -412,12 +412,12 @@ async function findDay(){
       if((n.q.ph||[]).some(x=>x.o?x.o===p.name:x.f===nm)||items.some(i=>i.name===p.name&&i.dt&&+i.dt===p.t)){already++;continue}
       keep.push(p)}
     keep.sort((a,b)=>a.t-b.t);
-    const more=Math.max(0,keep.length-MAX_LOAD);if(more)keep.length=MAX_LOAD;
+    const found=keep.length,foundPosts=new Set(keep.map(p=>nearest(p).q.n)).size,more=Math.max(0,found-MAX_LOAD);if(more)keep.length=MAX_LOAD;
     const left=keep.filter(p=>skipped.has(p.name+'|'+p.t)).length;
     const last=days[Math.max(0,done-1)];
     const when=done>1?`between ${fmtDay(days[0])} and ${fmtDay(last)}`:`on ${fmtDay(days[0])}`;
-    const posts=new Set(keep.map(p=>nearest(p).q.n)).size;
-    let t=list.length?`${list.length} photo${list.length===1?'':'s'} ${when}: ${keep.length} at milepost${keep.length===1?'':'s'}`+(keep.length?` (${posts} post${posts===1?'':'s'})`:'')+(already?`, ${already} already in your log or below`:'')+'.'+(left?` ${left===1?'One':left} of them you left out before, so ${left===1?"it's":"they're"} at the bottom under Previously left out.`:''):`No photos found ${when}.`;
+    const posts=foundPosts;
+    let t=list.length?`${list.length} photo${list.length===1?'':'s'} ${when}: ${found} at milepost${found===1?'':'s'}`+(found?` (${posts} post${posts===1?'':'s'})`:'')+(already?`, ${already} already in your log or below`:'')+'.'+(left?` ${left===1?'One':left} of them you left out before, so ${left===1?"it's":"they're"} at the bottom under Previously left out.`:''):`No photos found ${when}.`;
     const b=JSON.parse(APP.access());
     if(list.length&&!gps.length)t+=b.loc?' None of them had a location saved.'+(list[0].why?` (${list[0].why.slice(0,160)})`:''):' None came with a location: allow Mileposts to see photo locations (Android Settings › Apps › Mileposts › Permissions › Photos and videos), then try again.';
     if(b.partial&&!b.media)t+=' The app can only see the photos you selected for it; allow all photos to search whole days.';
