@@ -405,7 +405,7 @@ async function findDay(){
     const gps=list.filter(p=>p.lat!=null);let already=0;const keep=[];
     for(const p of gps){const n=nearest(p);if(n.d>DAY_M)continue;
       const nm=`photos/MP${n.q.n}_${stamp(new Date(p.t))}.jpg`;
-      if((n.q.ph||[]).some(x=>x.f===nm)||items.some(i=>i.name===p.name&&i.dt&&+i.dt===p.t)){already++;continue}
+      if((n.q.ph||[]).some(x=>x.o?x.o===p.name:x.f===nm)||items.some(i=>i.name===p.name&&i.dt&&+i.dt===p.t)){already++;continue}
       keep.push(p)}
     const left=keep.filter(p=>skipped.has(p.name+'|'+p.t)).length;
     const last=days[Math.max(0,done-1)];
@@ -545,14 +545,20 @@ document.addEventListener('keydown',e=>{if(!$('#lb').classList.contains('open'))
 /* ---------- uploading to GitHub ---------- */
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function gh(path,opt={},raw){
-  for(let a=0;;a++){
-    const r=await fetch(API+path,{...opt,cache:'no-store',headers:{...hdr(tok),...(raw?{Accept:'application/vnd.github.raw'}:{}),...(opt.body?{'Content-Type':'application/json'}:{})}});
+  for(let a=0,net=0;;a++){
+    let r;
+    try{r=await fetch(API+path,{...opt,cache:'no-store',headers:{...hdr(tok),...(raw?{Accept:'application/vnd.github.raw'}:{}),...(opt.body?{'Content-Type':'application/json'}:{})}})}
+    catch(err){
+      // the connection dropped (patchy signal): wait and try the same request again
+      if(++net>5)throw new Error("The connection to GitHub keeps dropping. Try again when you've got a better signal or Wi-Fi.");
+      const w=[2,4,8,15,30][net-1];const keep=$('#upMsg').textContent;
+      msg(`Connection dropped, trying again in ${w} seconds…`);await sleep(w*1000);msg(keep);a--;continue}
     if(r.ok)return raw?r.text():r.json();
     const body=await r.text();
     if((r.status===403||r.status===429)&&a<3&&(r.headers.get('retry-after')||/rate limit/i.test(body))){
       const s=+r.headers.get('retry-after')||60;msg(`GitHub asked us to slow down, waiting ${s} seconds…`);await sleep(s*1000);continue}
-    if(r.status>=500&&a<2){await sleep(2000);continue}
-    const e=new Error(r.status===401?'GitHub did not accept your key; it may have expired. Use "Forget the key" below and add a new one.':
+    if(r.status>=500&&a<3){await sleep(3000);continue}
+    const e=new Error(r.status===401?'GitHub did not accept your key; it may have expired.':
       r.status===403||r.status===404?'Your key is not allowed to write to the repo. It needs Contents: Read and write on Russellwheeler/milepost.':
       `GitHub answered ${r.status}. ${body.slice(0,160)}`);
     e.status=r.status;throw e;
@@ -566,61 +572,88 @@ const label=d=>`${d.getDate()} ${d.toLocaleString('en-GB',{month:'long'})} ${d.g
 const msg=(t,err)=>{$('#upMsg').className='msg'+(err?' err':'');$('#upMsg').textContent=t};
 const bar=f=>{$('#pbar').hidden=false;$('#pfill').style.width=Math.round(f*100)+'%'};
 
+const BATCH=10;               // photos saved per commit, so a dropped connection loses at most one batch
+const blobShas=new Map();     // photos already sent to GitHub: pressing Upload again doesn't resend them
 $('#up').onclick=async()=>{
   const todo=items.filter(i=>live(i)&&i.mp&&i.state==='ready');if(!todo.length||busy)return;
   busy=true;summary();bar(0);
-  // file names follow the existing pattern: MP42_20250504_110638.jpg
-  const used=new Set();
-  for(const it of todo){let b=`MP${it.mp.n}_${stamp(it.dt)}`,k=b,i=2;while(used.has(k))k=b+'_'+i++;used.add(k);
-    it.f=`photos/${k}.jpg`;it.t=`photos/${k}_t.jpg`}
-  const shas={};
+  const blob=async(key,b)=>{if(!blobShas.has(key))blobShas.set(key,(await gh('/git/blobs',{method:'POST',body:JSON.stringify({content:await b64(b),encoding:'base64'})})).sha);return blobShas.get(key)};
+  let pending=todo.slice(),added=0,already=0,first=true,lastData=null;const saved=[];
   try{
-    for(let attempt=1;;attempt++){
-      msg('Checking the log on GitHub…');
-      const ref=await gh(`/git/ref/heads/${BRANCH}`),head=ref.object.sha;
-      const base=(await gh(`/git/commits/${head}`)).tree.sha;
-      const data=JSON.parse(await gh(`/contents/mileposts.json?ref=${head}`,{},true));
-      const have=new Set(data.flatMap(p=>(p.ph||[]).map(x=>x.f)));
-      const add=todo.filter(it=>!have.has(it.f)),skipped=todo.length-add.length;
-      if(!add.length){finish(todo,0,skipped,data);return}
-      // send the image files
-      let n=0;
-      for(const it of add){
-        msg(`Sending photo ${++n} of ${add.length}…`);
-        if(!shas[it.f])shas[it.f]=(await gh('/git/blobs',{method:'POST',body:JSON.stringify({content:await b64(it.full),encoding:'base64'})})).sha;
-        if(!shas[it.t])shas[it.t]=(await gh('/git/blobs',{method:'POST',body:JSON.stringify({content:await b64(it.thumb),encoding:'base64'})})).sha;
-        bar(.9*n/add.length);
+    while(pending.length){
+      for(let attempt=1;;attempt++){
+        msg(added?`Saved ${added} of ${added+pending.length}. Checking the log…`:'Checking the log on GitHub…');
+        const head=(await gh(`/git/ref/heads/${BRANCH}`)).object.sha;
+        const base=(await gh(`/git/commits/${head}`)).tree.sha;
+        const data=JSON.parse(await gh(`/contents/mileposts.json?ref=${head}`,{},true));lastData=data;
+        const dup=nameAll(pending,data);
+        if(dup.length){if(first)already+=dup.length;else added+=dup.length;saved.push(...dup);pending=pending.filter(it=>!dup.includes(it));markSaved(dup,data)}
+        first=false;
+        if(!pending.length)break;
+        const batch=pending.slice(0,BATCH),total=added+pending.length;
+        // send the image files
+        for(let k=0;k<batch.length;k++){
+          const it=batch[k];msg(`Sending photo ${added+k+1} of ${total}…`);
+          await blob(it.id+'f',it.full);await blob(it.id+'t',it.thumb);
+          bar(.95*(added+k+1)/total);
+        }
+        // update the log
+        const rec=new Map(data.map(p=>[p.n,p]));
+        for(const it of batch){
+          const p=rec.get(it.mp.n);p.ph=p.ph||[];
+          p.ph.push({f:it.f,t:it.t,d:label(it.dt),o:it.name});
+          p.ph.sort((a,b)=>a.f.split('_').slice(1).join('_').localeCompare(b.f.split('_').slice(1).join('_')));
+          const day=iso(it.dt);if(!p.v||day<p.v)p.v=day;
+        }
+        const json='[\n'+data.map(r=>JSON.stringify(r)).join(',\n')+'\n]\n';
+        msg(`Saving photos ${added+1}–${added+batch.length}…`);
+        const tree=await gh('/git/trees',{method:'POST',body:JSON.stringify({base_tree:base,tree:[
+          ...batch.flatMap(it=>[{path:it.f,mode:'100644',type:'blob',sha:blobShas.get(it.id+'f')},{path:it.t,mode:'100644',type:'blob',sha:blobShas.get(it.id+'t')}]),
+          {path:'mileposts.json',mode:'100644',type:'blob',content:json}]})});
+        const ids=[...new Set(batch.map(i=>'MP'+i.mp.n))];
+        const commit=await gh('/git/commits',{method:'POST',body:JSON.stringify({
+          message:`Add ${batch.length} photo${batch.length===1?'':'s'} of ${ids.length>6?ids.length+' posts':ids.join(', ')}`,tree:tree.sha,parents:[head]})});
+        try{await gh(`/git/refs/heads/${BRANCH}`,{method:'PATCH',body:JSON.stringify({sha:commit.sha})})}
+        catch(e){if(e.status===422&&attempt<4){msg('The log changed meanwhile, trying again…');continue}throw e}
+        added+=batch.length;saved.push(...batch);pending=pending.filter(it=>!batch.includes(it));markSaved(batch,data);
+        break;
       }
-      // update the log
-      const rec=new Map(data.map(p=>[p.n,p]));
-      for(const it of add){
-        const p=rec.get(it.mp.n);p.ph=p.ph||[];
-        p.ph.push({f:it.f,t:it.t,d:label(it.dt)});
-        p.ph.sort((a,b)=>a.f.split('_').slice(1).join('_').localeCompare(b.f.split('_').slice(1).join('_')));
-        const day=iso(it.dt);if(!p.v||day<p.v)p.v=day;
-      }
-      const json='[\n'+data.map(r=>JSON.stringify(r)).join(',\n')+'\n]\n';
-      msg('Saving…');
-      const tree=await gh('/git/trees',{method:'POST',body:JSON.stringify({base_tree:base,tree:[
-        ...add.flatMap(it=>[{path:it.f,mode:'100644',type:'blob',sha:shas[it.f]},{path:it.t,mode:'100644',type:'blob',sha:shas[it.t]}]),
-        {path:'mileposts.json',mode:'100644',type:'blob',content:json}]})});
-      const ids=[...new Set(add.map(i=>'MP'+i.mp.n))];
-      const commit=await gh('/git/commits',{method:'POST',body:JSON.stringify({
-        message:`Add ${add.length} photo${add.length===1?'':'s'} of ${ids.length>6?ids.length+' posts':ids.join(', ')}`,tree:tree.sha,parents:[head]})});
-      try{await gh(`/git/refs/heads/${BRANCH}`,{method:'PATCH',body:JSON.stringify({sha:commit.sha})})}
-      catch(e){if(e.status===422&&attempt<3){msg('The log changed meanwhile, trying again…');continue}throw e}
-      bar(1);finish(add,add.length,skipped,data);return;
     }
+    bar(1);finish(saved,added,already,lastData);
   }catch(e){
+    const part=added?`${added} photo${added===1?' was':'s were'} saved before this. `:'';
     if(e.status===401||e.status===403||e.status===404){
       // the key is wrong: open the key box again so a corrected or new key can be pasted
       tok='';store.del('mp-gh-token');showSetup();
       $('#tokMsg').className='msg err';$('#tokMsg').textContent='GitHub refused the saved key. If you edited it on GitHub, paste the same key again; if you regenerated it, paste the new one.';
-      msg(e.message+' Paste the key at the top of the page, then press Upload again. Your photos are still here.',true);
+      msg(e.message+' '+part+'Paste the key at the top of the page, then press Upload again. Your photos are still here.',true);
       $('#setup').scrollIntoView({behavior:'smooth'});
-    }else msg(e.message+' Nothing was changed on the site; you can press Upload again.',true)}
+    }else msg(e.message+' '+part+(pending.length?`Press Upload to send the other ${pending.length}; it carries on where it stopped.`:''),true)}
   finally{busy=false;summary()}
 };
+// Give each photo its file name, following the existing pattern MP42_20250504_110638.jpg, and return
+// the ones already in the log. The log keeps each photo's original name (o), so photos taken in the
+// same second get _2, _3… and a photo is recognised again however the batches fell.
+function nameAll(list,data){
+  const taken=new Map();data.forEach(p=>(p.ph||[]).forEach(x=>taken.set(x.f,x.o||null)));
+  const dup=[],mine=new Set();
+  for(const it of list){
+    const base=`MP${it.mp.n}_${stamp(it.dt)}`;
+    for(let i=1;;i++){
+      const k=i===1?base:`${base}_${i}`,f=`photos/${k}.jpg`;
+      if(mine.has(f))continue;
+      if(taken.has(f)){const o=taken.get(f);if(o===it.name||o===null){dup.push(it);break}continue}
+      it.f=f;it.t=`photos/${k}_t.jpg`;mine.add(f);break;
+    }
+  }
+  return dup;
+}
+// photos now in the log: update the posts here and take them off the list
+function markSaved(list,data){
+  const rec=new Map(data.map(p=>[p.n,p]));
+  for(const it of list){const p=byN.get(it.mp.n),r=rec.get(it.mp.n);if(p&&r){p.ph=r.ph;p.v=r.v}if(it.url)URL.revokeObjectURL(it.url)}
+  items=items.filter(i=>!list.includes(i));render();
+}
 function finish(done,added,skipped,data){
   const ids=[...new Set(done.map(i=>i.mp.n))].sort((a,b)=>a-b);
   const rec=new Map(data.map(p=>[p.n,p]));
@@ -629,8 +662,6 @@ function finish(done,added,skipped,data){
   $('#done').innerHTML=`<h2>${added?`Added ${added} photo${added===1?'':'s'}`:'Already in the log'}</h2>
     ${skipped?`<p class="note">${skipped} photo${skipped===1?' was':'s were'} already in the log, so ${skipped===1?'it was':'they were'} left alone.</p>`:''}
     <p>The site updates within a few minutes. Posts: ${ids.map(n=>`<a href="./#mp${n}">MP${n}</a>`).join(', ')}</p>`;
-  items.filter(i=>i.mp&&!i.skip).forEach(i=>i.url&&URL.revokeObjectURL(i.url));
-  items=items.filter(i=>!i.mp||i.skip);
   $('#pbar').hidden=true;msg('');render();
   $('#done').scrollIntoView({behavior:'smooth',block:'start'});
 }
