@@ -254,11 +254,20 @@ async function makeCopies(file,heic){
 
 /* ---------- picking photos ---------- */
 $('#files').onchange=async e=>{
-  const fs=[...e.target.files];e.target.value='';if(!fs.length)return;
+  const fs=[...e.target.files];if(!fs.length)return;
   $('#done').hidden=true;
   const fresh=fs.map(f=>({id:++uid,file:f,name:f.name,state:'load'}));
   items.push(...fresh);render();
+  // Android only lets the page read picked photos for a short while, and clearing the picker can end it,
+  // so take a copy of every photo straight away, before anything else
   for(const it of fresh){
+    const f=it.file;
+    try{it.file=new File([await f.arrayBuffer()],f.name,{type:f.type,lastModified:f.lastModified})}
+    catch(err){it.unread=`Android wouldn't let the page open it (${f.type||'unknown type'}, ${(f.size/1e6).toFixed(1)} MB). If it's only in Google Photos online, download it to the phone first, or pick it from Gallery or Files.`}
+  }
+  e.target.value='';
+  for(const it of fresh){
+    if(it.unread){it.state='bad';it.err=it.unread;it.dt=new Date(it.file.lastModified||Date.now());it.file=null;render();continue}
     try{
       const x=await readExif(it.file);
       it.dt=parseDT(x.dt)||new Date(it.file.lastModified||Date.now());
