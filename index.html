@@ -174,7 +174,9 @@ function setupMap(){
   map=L.map('map',{preferCanvas:true,layers:[cyc],zoomSnap:.5});
   L.control.layers({'Cycle map (CyclOSM)':cyc,'Street map':osm,'Satellite':sat},null,{position:'topright'}).addTo(map);
   layer=L.layerGroup().addTo(map);
-  fitAll();
+  map.setView([54.6,-3.2],5);
+  let lastW=0;const box=$('#map');
+  const ro=new ResizeObserver(()=>{const w=box.clientWidth;map.invalidateSize();if(w&&!lastW&&!location.hash)fitAll();lastW=w});ro.observe(box);
   map.on('zoomend',draw);
   $('#zf').onclick=fitAll;
 }
