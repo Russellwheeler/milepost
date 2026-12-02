@@ -1,0 +1,55 @@
+name: Fetch picture-recognition model
+
+# Puts TensorFlow.js and the MobileNet model in lib/, so the upload page can spot mileposts in photos
+# without GPS. Runs when this file changes, or by hand from the Actions tab.
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fetch-model.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download
+        run: |
+          set -eo pipefail
+          exec > >(tee "$RUNNER_TEMP/fetch.log") 2>&1
+          mkdir -p lib/mobilenet
+          curl -fsSL https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js -o lib/tf.min.js
+          get_model() {
+            B="https://storage.googleapis.com/tfjs-models/tfjs/$1"
+            curl -fsSL "$B/model.json" -o lib/mobilenet/model.json || return 1
+            for f in $(python3 -c "import json;m=json.load(open('lib/mobilenet/model.json'));print(' '.join(p for g in m['weightsManifest'] for p in g['paths']))"); do
+              curl -fsSL "$B/$f" -o "lib/mobilenet/$f" || return 1
+            done
+            echo "$1" > lib/mobilenet/NAME
+          }
+          get_model mobilenet_v1_1.0_224 || { rm -f lib/mobilenet/*; get_model mobilenet_v1_0.50_224; }
+          ls -la lib lib/mobilenet
+          du -sh lib
+
+      - name: Commit
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add lib
+          git diff --cached --quiet && { echo "Nothing new"; exit 0; }
+          git commit -m "Add TensorFlow.js and MobileNet for spotting mileposts in photos"
+          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && exit 0; sleep 5; done
+          exit 1
+
+      - name: Report a failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          { echo "Model fetch run ${{ github.run_number }} failed:"; echo '```'; tail -c 20000 "$RUNNER_TEMP/fetch.log" 2>/dev/null || echo "(no log)"; echo '```'; } > tail.md
+          gh release view build-log >/dev/null 2>&1 || gh release create build-log --prerelease --title "Last failed build" --notes "…"
+          gh release edit build-log --notes-file tail.md
