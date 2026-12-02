@@ -367,7 +367,8 @@ async function loadAppPhotos(list,src){
   await addFiles(fs,src,null,metas);
 }
 let dayWanted=null,dayWait=null;
-const MAX_DAYS=366;
+const MAX_DAYS=7305;        // 20 years
+const MAX_LOAD=150;         // milepost photos put in the list per search, to keep the phone's memory in check
 let searching=false,stopReq=false;
 // the app looks through one day at a time; ask it for each day in the range in turn
 window.appDay=list=>{if(dayWait){const r=dayWait;dayWait=null;r(list||[])}};
@@ -410,6 +411,8 @@ async function findDay(){
       const nm=`photos/MP${n.q.n}_${stamp(new Date(p.t))}.jpg`;
       if((n.q.ph||[]).some(x=>x.o?x.o===p.name:x.f===nm)||items.some(i=>i.name===p.name&&i.dt&&+i.dt===p.t)){already++;continue}
       keep.push(p)}
+    keep.sort((a,b)=>a.t-b.t);
+    const more=Math.max(0,keep.length-MAX_LOAD);if(more)keep.length=MAX_LOAD;
     const left=keep.filter(p=>skipped.has(p.name+'|'+p.t)).length;
     const last=days[Math.max(0,done-1)];
     const when=done>1?`between ${fmtDay(days[0])} and ${fmtDay(last)}`:`on ${fmtDay(days[0])}`;
@@ -418,8 +421,9 @@ async function findDay(){
     const b=JSON.parse(APP.access());
     if(list.length&&!gps.length)t+=b.loc?' None of them had a location saved.'+(list[0].why?` (${list[0].why.slice(0,160)})`:''):' None came with a location: allow Mileposts to see photo locations (Android Settings › Apps › Mileposts › Permissions › Photos and videos), then try again.';
     if(b.partial&&!b.media)t+=' The app can only see the photos you selected for it; allow all photos to search whole days.';
+    if(more)t+=` Showing the first ${MAX_LOAD} (up to ${fmtDay(iso(new Date(keep[keep.length-1].t)))}); upload these, then tap Find photos again for the next ${Math.min(more,MAX_LOAD)}${more>MAX_LOAD?` of ${more}`:''}.`;
     if(stopReq)t=`Stopped. `+t;
-    if(days.length>=MAX_DAYS)t+=` Searches stop after ${MAX_DAYS} days; pick a shorter range for more.`;
+    if(days.length>=MAX_DAYS)t+=' Searches stop after 20 years; pick a shorter range for more.';
     say(t);
     await loadAppPhotos(keep,'day');
   }finally{searching=false;stopReq=false;$('#find').textContent='Find photos'}
@@ -432,7 +436,7 @@ function showRange(){
   const lo=f<t?f:t,hi=f<t?t:f,D=x=>new Date(+x.slice(0,4),+x.slice(5,7)-1,+x.slice(8,10));
   const long=x=>D(x).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'long',year:'numeric'});
   const n=Math.round((D(hi)-D(lo))/864e5)+1;
-  $('#rangeTxt').textContent=lo===hi?long(lo):`${long(lo)} to ${long(hi)} · ${n} days`+(n>MAX_DAYS?` (only the first ${MAX_DAYS} are searched)`:'');
+  $('#rangeTxt').textContent=lo===hi?long(lo):`${long(lo)} to ${long(hi)} · ${n} days`+(n>MAX_DAYS?' (only the first 20 years are searched)':'');
 }
 const fmtDay=s=>{const m=/^(\d{4})-(\d\d)-(\d\d)$/.exec(s||'');if(!m)return s;const d=new Date(+m[1],m[2]-1,+m[3]);
   return d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'long',...(d.getFullYear()!==new Date().getFullYear()?{year:'numeric'}:{})})};
