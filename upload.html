@@ -147,9 +147,39 @@ $('#forget').onclick=()=>{tok='';store.del('mp-gh-token');showSetup();render()};
 function hdr(t){return{Authorization:'Bearer '+t,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'}}
 
 /* ---------- reading photo date and GPS (EXIF) ---------- */
+const isHeif=v=>{if(v.byteLength<12||v.getUint32(4)!==0x66747970)return false;
+  const b=String.fromCharCode(v.getUint8(8),v.getUint8(9),v.getUint8(10),v.getUint8(11));return /^(heic|heix|heim|heis|hevc|hevx|mif1|msf1)$/.test(b)};
+// HEIC (Samsung "High efficiency pictures", iPhone): find the Exif item through the meta › iinf/iloc boxes
+async function readHeifExif(file,v){
+  const boxes=(s,e,fn)=>{for(let o=s;o+8<=e;){let sz=v.getUint32(o),h=8;const ty=v.getUint32(o+4);
+    if(sz===1){sz=Number(v.getBigUint64(o+8));h=16}else if(sz===0)sz=e-o;if(sz<h)break;fn(ty,o+h,Math.min(o+sz,e));o+=sz}};
+  const T=s=>[...s].reduce((a,c)=>a*256+c.charCodeAt(0),0);
+  let meta=null;boxes(0,v.byteLength,(ty,s,e)=>{if(ty===T('meta'))meta=[s+4,e]});
+  if(!meta)return{};
+  let exifId=null,loc=new Map();
+  const rd=(o,n)=>n===0?0:n===2?v.getUint16(o):n===4?v.getUint32(o):n===8?Number(v.getBigUint64(o)):0;
+  boxes(meta[0],meta[1],(ty,s,e)=>{
+    if(ty===T('iinf')){const ver=v.getUint8(s),c0=s+4+(ver?4:2);
+      boxes(c0,e,(t2,s2)=>{if(t2!==T('infe'))return;const iv=v.getUint8(s2);if(iv<2)return;
+        const id=iv===2?v.getUint16(s2+4):v.getUint32(s2+4),tp=v.getUint32(s2+4+(iv===2?2:4)+2);if(tp===T('Exif'))exifId=id})}
+    if(ty===T('iloc')){const ver=v.getUint8(s);let o=s+4;const a=v.getUint8(o),b=v.getUint8(o+1);o+=2;
+      const os=a>>4,ls=a&15,bs=b>>4,is=ver?b&15:0,n=ver<2?v.getUint16(o):v.getUint32(o);o+=ver<2?2:4;
+      for(let i=0;i<n;i++){const id=ver<2?v.getUint16(o):v.getUint32(o);o+=ver<2?2:4;if(ver)o+=2;o+=2;
+        const base=rd(o,bs);o+=bs;const ec=v.getUint16(o);o+=2;let first=null;
+        for(let k=0;k<ec;k++){o+=is;const off=rd(o,os);o+=os;const len=rd(o,ls);o+=ls;if(!first)first=[base+off,len]}
+        loc.set(id,first)}}
+  });
+  const L=exifId!=null&&loc.get(exifId);if(!L||!L[1])return{};
+  const x=new DataView(await file.slice(L[0],L[0]+L[1]).arrayBuffer());
+  let t=4+x.getUint32(0);
+  const tiffAt=o=>o+4<=x.byteLength&&(x.getUint32(o)===0x49492A00||x.getUint32(o)===0x4D4D002A);
+  if(!tiffAt(t)){t=-1;for(let o=0;o<Math.min(64,x.byteLength-4);o++)if(tiffAt(o)){t=o;break}}
+  return t<0?{}:tiff(x,t);
+}
 async function readExif(file){
   try{
     const v=new DataView(await file.slice(0,524288).arrayBuffer());
+    if(isHeif(v))return{heic:true,...await readHeifExif(file,v)};
     if(v.byteLength<4||v.getUint16(0)!==0xFFD8)return{};
     let o=2;
     while(o+4<=v.byteLength){
@@ -194,8 +224,21 @@ function match(it){
 const dist=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(m<10000?1:0)+' km';
 
 /* ---------- making the smaller copies (this also drops all EXIF, including GPS) ---------- */
-async function makeCopies(file){
-  const bmp=await createImageBitmap(file);
+let heicLib=null;
+const loadHeic=()=>heicLib||(heicLib=new Promise((ok,no)=>{const s=document.createElement('script');
+  s.src='https://cdn.jsdelivr.net/npm/heic-to@1.4.2/dist/iife/heic-to.js';
+  s.onload=()=>window.HeicTo?ok(window.HeicTo):no(new Error('heic'));s.onerror=()=>{heicLib=null;no(new Error('Could not load the HEIC converter. Check your connection.'))};
+  document.head.appendChild(s)}));
+const viaImg=blob=>new Promise((ok,no)=>{const u=URL.createObjectURL(blob),i=new Image();
+  i.onload=()=>{createImageBitmap(i).then(ok,no).finally(()=>URL.revokeObjectURL(u))};i.onerror=()=>{URL.revokeObjectURL(u);no(new Error('decode'))};i.src=u});
+async function decode(file,heic){
+  if(!heic){try{return await createImageBitmap(file)}catch{}try{return await viaImg(file)}catch{}}
+  const H=await loadHeic();               // HEIC: converted on the phone, nothing is sent anywhere
+  const jpg=await H({blob:file,type:'image/jpeg',quality:.92});
+  return createImageBitmap(jpg);
+}
+async function makeCopies(file,heic){
+  const bmp=await decode(file,heic);
   const w=bmp.width,h=bmp.height,s=Math.min(1,FULL/Math.max(w,h));
   const c1=document.createElement('canvas');c1.width=Math.round(w*s);c1.height=Math.round(h*s);
   const x1=c1.getContext('2d');x1.imageSmoothingQuality='high';x1.drawImage(bmp,0,0,c1.width,c1.height);
@@ -221,9 +264,11 @@ $('#files').onchange=async e=>{
       it.dt=parseDT(x.dt)||new Date(it.file.lastModified||Date.now());
       it.hasDT=!!parseDT(x.dt);
       if(x.lat!=null){it.lat=x.lat;it.lon=x.lon}
-      const c=await makeCopies(it.file);it.full=c.full;it.thumb=c.thumb;it.url=URL.createObjectURL(c.thumb);
+      it.heic=x.heic||/\.hei[cf]$/i.test(it.name)||/hei[cf]/i.test(it.file.type);
+      if(it.heic){it.state='conv';render()}
+      const c=await makeCopies(it.file,it.heic);it.full=c.full;it.thumb=c.thumb;it.url=URL.createObjectURL(c.thumb);
       it.state='ready';match(it);
-    }catch(err){it.state='bad'}
+    }catch(err){it.state='bad';it.err=(err&&err.message&&err.message.length>12?err.message+' ':'')+`(${it.file.type||it.name.split('.').pop()||'unknown type'}, ${(it.file.size/1e6).toFixed(1)} MB)`}
     it.file=null;sortItems();autoFollow();render();
   }
 };
@@ -242,7 +287,8 @@ const sortItems=()=>items.sort((a,b)=>(a.dt||0)-(b.dt||0)||a.id-b.id);
 const when=d=>d?d.toLocaleString('en-GB',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
 function why(it){
   if(it.state==='load')return'<span class="why">Reading photo…</span>';
-  if(it.state==='bad')return`<span class="why w">Couldn't read this photo, so it will be left out. HEIC photos need saving as JPEG first.</span>`;
+  if(it.state==='conv')return'<span class="why">Converting HEIC photo… (a few seconds each)</span>';
+  if(it.state==='bad')return`<span class="why w">Couldn't read this photo, so it will be left out. ${esc(it.err||'')}</span>`;
   const p=it.mp,where=p?esc([p.tw,p.co].filter(Boolean).join(', ')):'';
   if(p&&it.how==='gps')return`<span class="why"><b>Matched by location</b>, ${dist(it.near.d)} from the post · ${where}</span>`;
   if(p&&it.how==='follow')return`<span class="why"><b>Same post as the photo above</b> · ${where}</span>`;
@@ -262,7 +308,7 @@ function render(){
 }
 function summary(){
   const ok=items.filter(i=>i.mp&&i.state==='ready'),need=items.filter(i=>!i.mp&&i.state==='ready').length,
-        load=items.some(i=>i.state==='load'),posts=new Set(ok.map(i=>i.mp.n));
+        load=items.some(i=>i.state==='load'||i.state==='conv'),posts=new Set(ok.map(i=>i.mp.n));
   const fresh=[...posts].filter(n=>{const p=byN.get(n);return !(p.v||p.ph.length)}).length;
   $('#go').hidden=!items.length;
   $('#sum').innerHTML=load?'Reading photos…':
