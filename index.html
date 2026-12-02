@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Millennium Mileposts</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#12407c">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
@@ -156,6 +160,7 @@ function init(){
   $('#dc').innerHTML=['',...DES,'Not known'].map(k=>`<button class="chip" data-d="${k}" aria-pressed="${k===''}">${k?`<i class="dot" style="background:${col(k)}"></i>${k} <small>${P.filter(p=>p.k===k).length}</small>`:'All designs'}</button>`).join('');
   $('#legend').innerHTML=[...DES,'Not known'].map(k=>`<span><i class="dot" style="background:${col(k)}"></i>${k}</span>`).join('')+`<span><i class="dot" style="background:#fff;border:3px solid var(--ink)"></i>Visited (photo pin)</span>`;
   tally();setupMap();list();route();
+  if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 
 function tally(){
@@ -197,7 +202,7 @@ function draw(){
     const m=L.circleMarker([p.lat,p.lon],{radius:r,color:prob(p)?'#d7262e':'#fff',weight:prob(p)?2.5:1.5,fillColor:col(p.k),fillOpacity:.95});
     m.bindTooltip(`${p.id} · ${p.k}${p.st?' · '+p.st.split(' –')[0]:''}`);m.on('click',()=>open(p));m.addTo(layer);
   }
-  const S=z<8?22:z<12?34:48;
+  const S=z<7?40:z<10?48:z<13?56:64;
   for(const p of vis){
     if(!done(p))continue;
     const u=p.ph[0]?.t||p.ph[0]?.f;
