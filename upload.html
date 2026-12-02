@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add photos · Millennium Mileposts</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#12407c">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f4f6f9,#0c1420);--ink:light-dark(#121a26,#e8edf4);--mute:light-dark(#566173,#9aa6b8);
+--card:light-dark(#fff,#142033);--line:light-dark(#dde3ec,#24324a);--map:light-dark(#d6e4f0,#0a1422);
+--ncn:#12407c;--red:#d7262e;--ok:#22936a;--warn:#c56a00}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Overpass,system-ui,sans-serif}
+button,input{font:inherit;color:inherit}
+.top{background:var(--ncn);color:#fff;padding:16px max(4vw,16px) 18px}
+.top .in{max-width:760px;margin:auto}
+.back{color:#fff;text-decoration:none;font-weight:700;opacity:.9;display:inline-flex;min-height:44px;align-items:center}
+h1{font-size:clamp(28px,6vw,40px);line-height:1.05;margin:0;font-weight:800}
+.sub{margin:6px 0 0;opacity:.85;font-size:15px}
+.wrap{max-width:760px;margin:auto;padding:16px max(3vw,12px) 60px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.card h2{margin:0 0 6px;font-size:20px}
+.card p{margin:6px 0}
+ol{margin:6px 0;padding-left:1.3em}
+.note{font-size:14px;color:var(--mute)}
+.btn{min-height:44px;border:1px solid var(--line);background:var(--card);border-radius:10px;cursor:pointer;font-weight:700;padding:0 16px;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;color:var(--ink)}
+.primary{background:var(--ncn);border-color:var(--ncn);color:#fff}
+.big{min-height:56px;font-size:18px;width:100%}
+.btn:disabled{opacity:.5;cursor:default}
+.field{width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);font-size:16px;margin:8px 0}
+.cards{display:grid;gap:10px}
+.pc{display:grid;grid-template-columns:88px minmax(0,1fr) 44px;gap:12px;align-items:start;background:var(--card);border:1px solid var(--line);border-left:5px solid var(--line);border-radius:12px;padding:10px}
+.pc.ok{border-left-color:var(--ok)}.pc.need{border-left-color:var(--warn)}.pc.bad{border-left-color:var(--red);opacity:.75}
+.pc img{width:88px;height:88px;border-radius:8px;object-fit:cover;background:var(--map);display:block}
+.pc .when{font-weight:700;font-size:15px}
+.pc input{width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--bg);font-size:17px;font-weight:700;margin:4px 0;text-transform:uppercase}
+.pc .why{font-size:13px;color:var(--mute);line-height:1.35}
+.pc .why b{color:var(--ink)}
+.pc .why.w{color:var(--warn)}
+.pc .use{margin-top:6px;min-height:36px;font-size:14px;padding:0 12px}
+.rm{width:44px;height:44px;border:0;background:none;font-size:24px;color:var(--mute);cursor:pointer;border-radius:10px}
+.rm:hover{background:var(--bg)}
+.sum{font-size:16px;margin:0 0 12px}
+.prog{height:8px;background:var(--map);border-radius:4px;overflow:hidden;margin-top:12px}
+.prog i{display:block;height:100%;width:0;background:var(--ncn);transition:width .2s}
+.msg{margin:10px 0 0;font-size:15px}
+.msg.err{color:var(--red);font-weight:700}
+.done a{color:var(--ncn);font-weight:700}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+details summary{cursor:pointer;font-weight:700;min-height:28px}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+</style>
+</head>
+<body>
+<header class="top"><div class="in">
+  <a class="back" href="./">‹ Back to the map</a>
+  <h1>Add photos</h1>
+  <p class="sub">Pick a day's milepost photos. Each one is matched to its post from where it was taken, made smaller, has its location data removed, and is added to the log.</p>
+</div></header>
+
+<main class="wrap">
+  <section class="card" id="setup" hidden>
+    <h2>Connect to GitHub (once on each device)</h2>
+    <p>This page saves photos straight into your <b>milepost</b> repo, so it needs a key from GitHub:</p>
+    <ol>
+      <li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub › new fine-grained token</a>.</li>
+      <li>Name it "Milepost uploads" and pick an expiry (a year is fine).</li>
+      <li>Under <b>Repository access</b> choose <b>Only select repositories</b> › <b>Russellwheeler/milepost</b>.</li>
+      <li>Under <b>Permissions › Repository permissions</b> set <b>Contents</b> to <b>Read and write</b>.</li>
+      <li>Generate it, copy it and paste it here.</li>
+    </ol>
+    <input class="field" id="tok" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…" aria-label="GitHub token">
+    <button class="btn primary" id="saveTok">Save and check</button>
+    <p class="msg" id="tokMsg" aria-live="polite"></p>
+    <p class="note">The key stays on this device only. It can only touch the milepost repo.</p>
+  </section>
+
+  <section class="card" id="pick">
+    <label class="btn primary big" for="files">Choose photos</label>
+    <input id="files" type="file" accept="image/jpeg,image/*" multiple hidden>
+    <p class="note" id="pickNote">You can pick several at once. Photos with GPS are matched to the nearest post automatically; for any without, type the MP number, and photos taken in the next few minutes get the same number.</p>
+  </section>
+
+  <div class="cards" id="cards"></div>
+
+  <section class="card" id="go" hidden>
+    <p class="sum" id="sum"></p>
+    <div class="row"><button class="btn primary big" id="up">Upload</button></div>
+    <div class="prog" id="pbar" hidden><i id="pfill"></i></div>
+    <p class="msg" id="upMsg" aria-live="polite"></p>
+  </section>
+
+  <section class="card done" id="done" hidden></section>
+
+  <details class="card" id="acct" hidden>
+    <summary>GitHub connection</summary>
+    <p class="note" id="acctTxt">Connected to Russellwheeler/milepost.</p>
+    <button class="btn" id="forget">Forget the key on this device</button>
+  </details>
+</main>
+
+<datalist id="mpl"></datalist>
+
+<script>
+{
+const REPO='Russellwheeler/milepost',BRANCH='main',API='https://api.github.com/repos/'+REPO;
+const MATCH_M=250;          // a photo within this distance of a post is matched automatically
+const FOLLOW_MIN=15;        // typing a number also fills un-matched photos taken within this many minutes after
+const FULL=1600,THUMB=240;  // same sizes as the photos already on the site
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}},del(k){try{localStorage.removeItem(k)}catch{}}};
+let tok=store.get('mp-gh-token')||'';
+let P=[],byN=new Map(),items=[],busy=false,uid=0;
+
+/* ---------- posts list ---------- */
+fetch('mileposts.json',{cache:'no-cache'}).then(r=>r.json()).then(d=>{
+  P=d;P.forEach(p=>byN.set(p.n,p));
+  $('#mpl').innerHTML=P.map(p=>`<option value="MP${p.n}">${esc([p.tw,p.co].filter(Boolean).join(', '))}</option>`).join('');
+  items.forEach(match);render();
+}).catch(()=>{$('#pickNote').textContent='Could not load the milepost list. Check your connection and reload.'});
+
+/* ---------- GitHub key ---------- */
+function showSetup(){$('#setup').hidden=!!tok;$('#acct').hidden=!tok}
+showSetup();
+$('#saveTok').onclick=async()=>{
+  const t=$('#tok').value.trim();if(!t)return;
+  $('#tokMsg').className='msg';$('#tokMsg').textContent='Checking…';
+  try{
+    const r=await fetch(API,{headers:hdr(t)});
+    if(r.status===401)throw new Error('GitHub did not accept that key. Check you copied all of it.');
+    if(r.status===404)throw new Error('That key cannot see Russellwheeler/milepost. Make sure the repo is selected under Repository access.');
+    if(!r.ok)throw new Error('GitHub answered '+r.status+'. Try again in a minute.');
+    const j=await r.json();
+    if(j.permissions&&!j.permissions.push)throw new Error('That key can read the repo but not write to it. Set Contents to "Read and write".');
+    tok=t;store.set('mp-gh-token',t);$('#tok').value='';$('#tokMsg').textContent='';showSetup();render();
+  }catch(e){$('#tokMsg').className='msg err';$('#tokMsg').textContent=e.message}
+};
+$('#forget').onclick=()=>{tok='';store.del('mp-gh-token');showSetup();render()};
+function hdr(t){return{Authorization:'Bearer '+t,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'}}
+
+/* ---------- reading photo date and GPS (EXIF) ---------- */
+async function readExif(file){
+  try{
+    const v=new DataView(await file.slice(0,524288).arrayBuffer());
+    if(v.byteLength<4||v.getUint16(0)!==0xFFD8)return{};
+    let o=2;
+    while(o+4<=v.byteLength){
+      const m=v.getUint16(o);if((m&0xFF00)!==0xFF00)break;
+      if(m===0xFFDA||m===0xFFD9)break;
+      const len=v.getUint16(o+2);
+      if(m===0xFFE1&&o+10<=v.byteLength&&v.getUint32(o+4)===0x45786966)return tiff(v,o+10);
+      o+=2+len;
+    }
+  }catch{}
+  return{};
+}
+function tiff(v,t){
+  const le=v.getUint16(t)===0x4949,u16=a=>v.getUint16(a,le),u32=a=>v.getUint32(a,le);
+  const ifd=off=>{const r={},a=t+off;if(a+2>v.byteLength)return r;const n=u16(a);
+    for(let i=0;i<n;i++){const e=a+2+i*12;if(e+12>v.byteLength)break;r[u16(e)]={ty:u16(e+2),c:u32(e+4),vo:e+8}}return r};
+  const val=x=>{
+    if(!x)return null;
+    if(x.ty===2){const p=x.c<=4?x.vo:t+u32(x.vo);let s='';for(let i=0;i<x.c&&p+i<v.byteLength;i++){const ch=v.getUint8(p+i);if(!ch)break;s+=String.fromCharCode(ch)}return s}
+    if(x.ty===5){const p=t+u32(x.vo),a=[];for(let i=0;i<x.c;i++){const d=u32(p+i*8+4);a.push(d?u32(p+i*8)/d:NaN)}return a}
+    if(x.ty===3)return u16(x.vo);if(x.ty===4)return u32(x.vo);return null};
+  const out={},i0=ifd(u32(t+4));
+  if(i0[0x8769]){const e=ifd(u32(i0[0x8769].vo));out.dt=val(e[0x9003])||val(e[0x9004])}
+  if(!out.dt)out.dt=val(i0[0x0132]);
+  if(i0[0x8825]){const g=ifd(u32(i0[0x8825].vo)),la=val(g[2]),lo=val(g[4]);
+    if(la&&lo&&la.length===3&&lo.length===3){
+      let lat=la[0]+la[1]/60+la[2]/3600,lon=lo[0]+lo[1]/60+lo[2]/3600;
+      if(/^S/i.test(val(g[1])||''))lat=-lat;if(/^W/i.test(val(g[3])||''))lon=-lon;
+      if(isFinite(lat)&&isFinite(lon)&&(lat||lon)){out.lat=lat;out.lon=lon}}}
+  return out;
+}
+const parseDT=s=>{const m=/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/.exec(s||'');return m?new Date(+m[1],m[2]-1,+m[3],+m[4],+m[5],+m[6]):null};
+
+/* ---------- matching ---------- */
+function metres(a,b,c,d){const R=6371e3,r=Math.PI/180,x=(c-a)*r,y=(d-b)*r,h=Math.sin(x/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin(y/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+function match(it){
+  if(!P.length||it.lat==null||it.near)return;
+  let best=null,bd=Infinity;for(const p of P){const d=metres(it.lat,it.lon,p.lat,p.lon);if(d<bd){bd=d;best=p}}
+  it.near={p:best,d:bd};
+  if(!it.mp&&bd<=MATCH_M){it.mp=best;it.how='gps'}
+}
+const dist=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(m<10000?1:0)+' km';
+
+/* ---------- making the smaller copies (this also drops all EXIF, including GPS) ---------- */
+async function makeCopies(file){
+  const bmp=await createImageBitmap(file);
+  const w=bmp.width,h=bmp.height,s=Math.min(1,FULL/Math.max(w,h));
+  const c1=document.createElement('canvas');c1.width=Math.round(w*s);c1.height=Math.round(h*s);
+  const x1=c1.getContext('2d');x1.imageSmoothingQuality='high';x1.drawImage(bmp,0,0,c1.width,c1.height);
+  const c2=document.createElement('canvas');c2.width=c2.height=THUMB;
+  const m=Math.min(w,h),x2=c2.getContext('2d');x2.imageSmoothingQuality='high';
+  x2.drawImage(bmp,(w-m)/2,(h-m)/2,m,m,0,0,THUMB,THUMB);
+  bmp.close&&bmp.close();
+  const blob=(c,q)=>new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('encode')),'image/jpeg',q));
+  const full=await blob(c1,.85),thumb=await blob(c2,.82);
+  c1.width=c1.height=c2.width=c2.height=0;
+  return{full,thumb};
+}
+
+/* ---------- picking photos ---------- */
+$('#files').onchange=async e=>{
+  const fs=[...e.target.files];e.target.value='';if(!fs.length)return;
+  $('#done').hidden=true;
+  const fresh=fs.map(f=>({id:++uid,file:f,name:f.name,state:'load'}));
+  items.push(...fresh);render();
+  for(const it of fresh){
+    try{
+      const x=await readExif(it.file);
+      it.dt=parseDT(x.dt)||new Date(it.file.lastModified||Date.now());
+      it.hasDT=!!parseDT(x.dt);
+      if(x.lat!=null){it.lat=x.lat;it.lon=x.lon}
+      const c=await makeCopies(it.file);it.full=c.full;it.thumb=c.thumb;it.url=URL.createObjectURL(c.thumb);
+      it.state='ready';match(it);
+    }catch(err){it.state='bad'}
+    it.file=null;sortItems();autoFollow();render();
+  }
+};
+// a photo with no location, taken within a few minutes of a matched one, is most likely the same post
+function autoFollow(){
+  let prev=null;
+  for(const it of items){
+    if(it.state!=='ready')continue;
+    if(!it.mp&&!it.near&&!it.cleared&&prev&&prev.mp&&it.dt-prev.dt<=FOLLOW_MIN*60e3){it.mp=prev.mp;it.how='follow'}
+    prev=it;
+  }
+}
+const sortItems=()=>items.sort((a,b)=>(a.dt||0)-(b.dt||0)||a.id-b.id);
+
+/* ---------- cards ---------- */
+const when=d=>d?d.toLocaleString('en-GB',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+function why(it){
+  if(it.state==='load')return'<span class="why">Reading photo…</span>';
+  if(it.state==='bad')return`<span class="why w">Couldn't read this photo, so it will be left out. HEIC photos need saving as JPEG first.</span>`;
+  const p=it.mp,where=p?esc([p.tw,p.co].filter(Boolean).join(', ')):'';
+  if(p&&it.how==='gps')return`<span class="why"><b>Matched by location</b>, ${dist(it.near.d)} from the post · ${where}</span>`;
+  if(p&&it.how==='follow')return`<span class="why"><b>Same post as the photo above</b> · ${where}</span>`;
+  if(p)return`<span class="why">${where}${it.near?` · ${dist(metres(it.lat,it.lon,p.lat,p.lon))} from where the photo was taken`:''}</span>`;
+  if(it.bad)return`<span class="why w">There's no post ${esc(it.bad)}. Type a number from 1 to ${P.length}.</span>`;
+  if(it.near)return`<span class="why w">Nearest post is <b>MP${it.near.p.n}</b>, ${dist(it.near.d)} away. Type the number if it's a different one.</span><button class="btn use" data-use="${it.near.p.n}">Use MP${it.near.p.n}</button>`;
+  return`<span class="why w">No location saved in this photo. Type the post number.</span>`;
+}
+function render(){
+  $('#cards').innerHTML=items.map(it=>`<div class="pc ${it.state==='bad'?'bad':it.mp?'ok':it.state==='ready'?'need':''}" data-id="${it.id}">
+    ${it.url?`<img src="${it.url}" alt="">`:'<img alt="">'}
+    <div><div class="when">${esc(when(it.dt)||it.name)}</div>
+      ${it.state==='ready'?`<input list="mpl" value="${it.mp?'MP'+it.mp.n:''}" placeholder="MP number" aria-label="Milepost number for this photo" autocomplete="off" enterkeyhint="done">`:''}
+      ${why(it)}</div>
+    <button class="rm" aria-label="Leave this photo out">×</button></div>`).join('');
+  summary();
+}
+function summary(){
+  const ok=items.filter(i=>i.mp&&i.state==='ready'),need=items.filter(i=>!i.mp&&i.state==='ready').length,
+        load=items.some(i=>i.state==='load'),posts=new Set(ok.map(i=>i.mp.n));
+  const fresh=[...posts].filter(n=>{const p=byN.get(n);return !(p.v||p.ph.length)}).length;
+  $('#go').hidden=!items.length;
+  $('#sum').innerHTML=load?'Reading photos…':
+    `<b>${ok.length} photo${ok.length===1?'':'s'}</b> of <b>${posts.size} post${posts.size===1?'':'s'}</b>${fresh?`, ${fresh} of them new to your log`:''}.`+
+    (need?` <span style="color:var(--warn)">${need} still need${need===1?'s':''} a post number and will be left out.</span>`:'');
+  $('#up').disabled=busy||load||!ok.length||!tok;
+  $('#up').textContent=tok?`Upload ${ok.length||''} photo${ok.length===1?'':'s'}`:'Connect to GitHub first (above)';
+}
+function setMP(it,n,how){
+  const p=byN.get(n);if(!p){it.mp=null;it.bad=n;return}
+  it.mp=p;it.how=how;it.bad=null;
+  if(how!=='typed')return;
+  // fill the photos taken straight after this one that don't have a post yet
+  let last=it.dt;
+  for(const nx of items.slice(items.indexOf(it)+1)){
+    if(nx.state!=='ready')continue;
+    if(nx.mp&&nx.how!=='follow')break;
+    if(!nx.dt||!last||nx.dt-last>FOLLOW_MIN*60e3)break;
+    if(nx.near&&nx.near.d<=MATCH_M)break;
+    nx.mp=p;nx.how='follow';last=nx.dt;
+  }
+}
+$('#cards').addEventListener('change',e=>{
+  if(e.target.tagName!=='INPUT')return;
+  const it=items.find(i=>i.id===+e.target.closest('.pc').dataset.id),v=e.target.value.trim(),m=/(\d+)/.exec(v);
+  if(!v){it.mp=null;it.bad=null;it.how=null;it.cleared=true}else if(m)setMP(it,+m[1],'typed');else{it.mp=null;it.bad=v}
+  render();
+});
+$('#cards').addEventListener('click',e=>{
+  const card=e.target.closest('.pc');if(!card)return;const it=items.find(i=>i.id===+card.dataset.id);
+  if(e.target.closest('.rm')){if(it.url)URL.revokeObjectURL(it.url);items.splice(items.indexOf(it),1);render()}
+  else if(e.target.dataset.use){setMP(it,+e.target.dataset.use,'typed');render()}
+});
+
+/* ---------- uploading to GitHub ---------- */
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function gh(path,opt={},raw){
+  for(let a=0;;a++){
+    const r=await fetch(API+path,{...opt,cache:'no-store',headers:{...hdr(tok),...(raw?{Accept:'application/vnd.github.raw'}:{}),...(opt.body?{'Content-Type':'application/json'}:{})}});
+    if(r.ok)return raw?r.text():r.json();
+    const body=await r.text();
+    if((r.status===403||r.status===429)&&a<3&&(r.headers.get('retry-after')||/rate limit/i.test(body))){
+      const s=+r.headers.get('retry-after')||60;msg(`GitHub asked us to slow down, waiting ${s} seconds…`);await sleep(s*1000);continue}
+    if(r.status>=500&&a<2){await sleep(2000);continue}
+    const e=new Error(r.status===401?'GitHub did not accept your key; it may have expired. Use "Forget the key" below and add a new one.':
+      r.status===403||r.status===404?'Your key is not allowed to write to the repo. It needs Contents: Read and write on Russellwheeler/milepost.':
+      `GitHub answered ${r.status}. ${body.slice(0,160)}`);
+    e.status=r.status;throw e;
+  }
+}
+const b64=blob=>new Promise((ok,no)=>{const f=new FileReader();f.onload=()=>ok(String(f.result).split(',')[1]);f.onerror=no;f.readAsDataURL(blob)});
+const pad=n=>String(n).padStart(2,'0');
+const stamp=d=>`${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+const iso=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const label=d=>`${d.getDate()} ${d.toLocaleString('en-GB',{month:'long'})} ${d.getFullYear()}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const msg=(t,err)=>{$('#upMsg').className='msg'+(err?' err':'');$('#upMsg').textContent=t};
+const bar=f=>{$('#pbar').hidden=false;$('#pfill').style.width=Math.round(f*100)+'%'};
+
+$('#up').onclick=async()=>{
+  const todo=items.filter(i=>i.mp&&i.state==='ready');if(!todo.length||busy)return;
+  busy=true;summary();bar(0);
+  // file names follow the existing pattern: MP42_20250504_110638.jpg
+  const used=new Set();
+  for(const it of todo){let b=`MP${it.mp.n}_${stamp(it.dt)}`,k=b,i=2;while(used.has(k))k=b+'_'+i++;used.add(k);
+    it.f=`photos/${k}.jpg`;it.t=`photos/${k}_t.jpg`}
+  const shas={};
+  try{
+    for(let attempt=1;;attempt++){
+      msg('Checking the log on GitHub…');
+      const ref=await gh(`/git/ref/heads/${BRANCH}`),head=ref.object.sha;
+      const base=(await gh(`/git/commits/${head}`)).tree.sha;
+      const data=JSON.parse(await gh(`/contents/mileposts.json?ref=${head}`,{},true));
+      const have=new Set(data.flatMap(p=>(p.ph||[]).map(x=>x.f)));
+      const add=todo.filter(it=>!have.has(it.f)),skipped=todo.length-add.length;
+      if(!add.length){finish(todo,0,skipped,data);return}
+      // send the image files
+      let n=0;
+      for(const it of add){
+        msg(`Sending photo ${++n} of ${add.length}…`);
+        if(!shas[it.f])shas[it.f]=(await gh('/git/blobs',{method:'POST',body:JSON.stringify({content:await b64(it.full),encoding:'base64'})})).sha;
+        if(!shas[it.t])shas[it.t]=(await gh('/git/blobs',{method:'POST',body:JSON.stringify({content:await b64(it.thumb),encoding:'base64'})})).sha;
+        bar(.9*n/add.length);
+      }
+      // update the log
+      const rec=new Map(data.map(p=>[p.n,p]));
+      for(const it of add){
+        const p=rec.get(it.mp.n);p.ph=p.ph||[];
+        p.ph.push({f:it.f,t:it.t,d:label(it.dt)});
+        p.ph.sort((a,b)=>a.f.split('_').slice(1).join('_').localeCompare(b.f.split('_').slice(1).join('_')));
+        const day=iso(it.dt);if(!p.v||day<p.v)p.v=day;
+      }
+      const json='[\n'+data.map(r=>JSON.stringify(r)).join(',\n')+'\n]\n';
+      msg('Saving…');
+      const tree=await gh('/git/trees',{method:'POST',body:JSON.stringify({base_tree:base,tree:[
+        ...add.flatMap(it=>[{path:it.f,mode:'100644',type:'blob',sha:shas[it.f]},{path:it.t,mode:'100644',type:'blob',sha:shas[it.t]}]),
+        {path:'mileposts.json',mode:'100644',type:'blob',content:json}]})});
+      const ids=[...new Set(add.map(i=>'MP'+i.mp.n))];
+      const commit=await gh('/git/commits',{method:'POST',body:JSON.stringify({
+        message:`Add ${add.length} photo${add.length===1?'':'s'} of ${ids.length>6?ids.length+' posts':ids.join(', ')}`,tree:tree.sha,parents:[head]})});
+      try{await gh(`/git/refs/heads/${BRANCH}`,{method:'PATCH',body:JSON.stringify({sha:commit.sha})})}
+      catch(e){if(e.status===422&&attempt<3){msg('The log changed meanwhile, trying again…');continue}throw e}
+      bar(1);finish(add,add.length,skipped,data);return;
+    }
+  }catch(e){msg(e.message+' Nothing was changed on the site; you can press Upload again.',true)}
+  finally{busy=false;summary()}
+};
+function finish(done,added,skipped,data){
+  const ids=[...new Set(done.map(i=>i.mp.n))].sort((a,b)=>a-b);
+  const rec=new Map(data.map(p=>[p.n,p]));
+  ids.forEach(n=>{const p=byN.get(n),r=rec.get(n);if(p&&r){p.ph=r.ph;p.v=r.v}});
+  $('#done').hidden=false;
+  $('#done').innerHTML=`<h2>${added?`Added ${added} photo${added===1?'':'s'}`:'Already in the log'}</h2>
+    ${skipped?`<p class="note">${skipped} photo${skipped===1?' was':'s were'} already in the log, so ${skipped===1?'it was':'they were'} left alone.</p>`:''}
+    <p>The site updates within a few minutes. Posts: ${ids.map(n=>`<a href="./#mp${n}">MP${n}</a>`).join(', ')}</p>`;
+  items.filter(i=>i.mp).forEach(i=>i.url&&URL.revokeObjectURL(i.url));
+  items=items.filter(i=>!i.mp);
+  $('#pbar').hidden=true;msg('');render();
+  $('#done').scrollIntoView({behavior:'smooth',block:'start'});
+}
+}
+</script>
+</body>
+</html>
