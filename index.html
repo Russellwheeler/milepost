@@ -163,7 +163,7 @@ const done=p=>p.v||p.ph.length;
 fetch('mileposts.json',{cache:'no-cache'}).then(r=>r.json()).then(d=>{P=d;init()}).catch(()=>{$('#tt').textContent='Could not load the milepost list.'});
 
 function init(){
-  P.forEach(p=>{p.k=dkey(p.d);p.s=(p.id+' '+p.tw+' '+p.co+' '+p.pc+' '+p.ncn+(p.src?' openstreetmap osm':'')).toLowerCase()});
+  P.forEach(p=>{p.k=dkey(p.d);p.s=(p.id+' '+p.tw+' '+p.co+' '+p.pc+' '+p.ncn+(p.src==='osm'?' openstreetmap osm':p.src==='sustrans'?' sustrans':'')).toLowerCase()});
   const counties=[...new Set(P.map(p=>p.co).filter(Boolean))].sort();
   $('#fc').insertAdjacentHTML('beforeend',counties.map(c=>`<option>${esc(c)}</option>`).join(''));
   $('#dc').innerHTML=['',...DES,'Not known'].map(k=>`<button class="chip" data-d="${k}" aria-pressed="${k===''}">${k?`<i class="dot" style="background:${col(k)}"></i>${k} <small>${P.filter(p=>p.k===k).length}</small>`:'All designs'}</button>`).join('');
@@ -258,7 +258,7 @@ function list(){
   $('#cnt').textContent=`${v.length} post${v.length===1?'':'s'} shown`;
   $('#list').innerHTML=v.slice(0,shown).map(p=>{const u=p.ph[0]?.t||p.ph[0]?.f;
     return `<button class="item" role="listitem" data-n="${p.n}">${u?`<img class="th" loading="lazy" src="${esc(u)}" alt="">`:`<span class="th" style="background:${col(p.k)}">${esc(p.k.slice(0,2))}</span>`}
-    <span><b>${esc(p.id)}</b><small>${esc([p.tw,p.co,p.src?'From OpenStreetMap':''].filter(Boolean).join(', '))}</small><small>${esc(p.k)}${p.ncn?' · NCN '+esc(p.ncn):''}</small></span>
+    <span><b>${esc(p.id)}</b><small>${esc([p.tw,p.co,p.src==='osm'?'From OpenStreetMap':p.src==='sustrans'?'From Sustrans map':''].filter(Boolean).join(', '))}</small><small>${esc(p.k)}${p.ncn?' · NCN '+esc(p.ncn):''}</small></span>
     <span class="flag">${p.v||p.ph.length?'<span style="color:var(--McColl)">Visited</span>':prob(p)?esc(p.st.split(' –')[0]):''}</span></button>`}).join('')
     +(v.length>shown?`<button class="more" id="more">Show more (${v.length-shown} left)</button>`:'')
     +(v.length?'':'<p class="empty" style="margin:12px">No posts match. Clear the search or filters.</p>');
@@ -274,13 +274,13 @@ $('#vf').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)re
 function open(p,fly){
   sel=p;if(location.hash!=='#'+p.id.toLowerCase())history.replaceState(null,'','#'+p.id.toLowerCase());
   $('#sTitle').textContent=p.id;
-  $('#sSub').textContent=[p.k,p.tw,p.co,p.src?'From OpenStreetMap':''].filter(Boolean).join(' · ');
+  $('#sSub').textContent=[p.k,p.tw,p.co,p.src==='osm'?'From OpenStreetMap':p.src==='sustrans'?'From Sustrans map':''].filter(Boolean).join(' · ');
   const ll=`${p.lat},${p.lon}`,ph=p.ph;
   $('#sBody').innerHTML=(ph.length?`<div class="gal" id="gal">${ph.map((x,i)=>`<button data-i="${i}" aria-label="Open photo ${i+1}"><img loading="lazy" src="${esc(x.f||x.t)}" alt="${esc(p.id)} photo ${i+1}"></button>`).join('')}</div><p class="note">${ph.length} photo${ph.length>1?'s':''}${p.v?' · first visited '+esc(fmt(p.v)):''}. Tap a photo to see it full size.</p>`
     :`<div class="empty">${p.v?'Visited '+esc(fmt(p.v))+'. No photos added yet.':'Not visited yet.'}</div>`)
     +`<dl><dt>Design</dt><dd>${esc(p.d)}</dd><dt>Nearest town</dt><dd>${esc(p.tw)||'—'}</dd><dt>County</dt><dd>${esc(p.co)||'—'}</dd><dt>Postcode</dt><dd>${esc(p.pc)||'—'}</dd>
     <dt>NCN route</dt><dd>${esc(p.ncn)||'—'}</dd>${p.st?`<dt>Condition</dt><dd style="color:var(--red);font-weight:700">${esc(p.st)}</dd>`:''}
-    <dt>Location</dt><dd>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}${p.act?' (checked on site)':''}</dd>${p.src?`<dt>Source</dt><dd>Not in your spreadsheet. Added from OpenStreetMap${p.osm?` (node <a href="https://www.openstreetmap.org/node/${p.osm}">${p.osm}</a>, MP number unknown)`:''}</dd>`:''}${p.w3w?`<dt>what3words</dt><dd>///${esc(p.w3w)}</dd>`:''}</dl>
+    <dt>Location</dt><dd>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}${p.act?' (checked on site)':''}</dd>${p.src==='sustrans'?`<dt>Source</dt><dd>Not in your spreadsheet. Added from the Sustrans / Walk Wheel Cycle Trust milepost map${p.id.startsWith('SUS')?' (MP number not given)':''}</dd>`:''}${p.src==='osm'?`<dt>Source</dt><dd>Not in your spreadsheet. Added from OpenStreetMap${p.osm?` (node <a href="https://www.openstreetmap.org/node/${p.osm}">${p.osm}</a>, MP number unknown)`:''}</dd>`:''}${p.w3w?`<dt>what3words</dt><dd>///${esc(p.w3w)}</dd>`:''}</dl>
     <div class="links"><a class="btn" href="https://www.google.com/maps/search/?api=1&query=${ll}">Google Maps</a>
     <a class="btn" href="https://www.cyclosm.org/#map=17/${p.lat}/${p.lon}/cyclosm">CyclOSM</a>
     <a class="btn" href="https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lon}#map=17/${p.lat}/${p.lon}">OpenStreetMap</a>
