@@ -168,10 +168,30 @@ function init(){
   $('#fc').insertAdjacentHTML('beforeend',counties.map(c=>`<option>${esc(c)}</option>`).join(''));
   $('#dc').innerHTML=['',...DES,'Not known'].map(k=>`<button class="chip" data-d="${k}" aria-pressed="${k===''}">${k?`<i class="dot" style="background:${col(k)}"></i>${k} <small>${P.filter(p=>p.k===k).length}</small>`:'All designs'}</button>`).join('');
   $('#legend').innerHTML=[...DES,'Not known'].map(k=>`<span><i class="dot" style="background:${col(k)}"></i>${k}</span>`).join('')+`<span><i class="dot" style="background:#fff;border:3px solid var(--ink)"></i>Visited (photo pin)</span>`;
-  tally();setupMap();list();route();
+  tally();setupMap();list();route();loadAudit();
   if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 
+// Condition from the Walk Wheel Cycle Trust (Sustrans) milepost audit, read live from their public map
+const AUD='https://services5.arcgis.com/1ZHcUS1lwPTg4ms0/arcgis/rest/services/Millennium_Mileposts_Public_View_Layer/FeatureServer/0/query?where=1%3D1&outFields=asset_milepost_id,asset_milepost_type,asset_ttseriesnumber,asset_ttdiscnumber,maintain_milepost_painter,maintain_milepost_paint_date,maintain_painting_requirement,maintain_condition_issues&returnGeometry=true&outSR=4326&resultRecordCount=2000&f=json';
+function loadAudit(){
+  fetch(AUD).then(r=>r.json()).then(j=>{
+    const km=(a,b,c,d)=>{const r=Math.PI/180;return 6371*Math.hypot((d-b)*r*Math.cos((a+c)/2*r),(c-a)*r)};
+    for(const f of j.features||[]){const a=f.attributes,g=f.geometry;if(!g)continue;
+      const num=+((String(a.asset_milepost_id||'').match(/\d+/)||[])[0]||0);
+      let hit=null,best=1e9;
+      for(const p of P){const d=km(g.y,g.x,p.lat,p.lon);if(num&&p.id==='MP'+num&&d<1){hit=p;break}if(d<best){best=d;hit=best<.2?p:hit}}
+      if(hit&&!hit.aud)hit.aud=a;}
+    if(sel)open(sel);
+  }).catch(()=>{});
+}
+const words=v=>String(v||'').split(',').map(x=>x.replace(/_/g,' ').replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().trim()).filter(Boolean).map(x=>x[0].toUpperCase()+x.slice(1)).join(', ');
+function audHtml(p){const a=p.aud;if(!a)return '';
+  const iss=words(a.maintain_condition_issues),paint=words(a.maintain_painting_requirement);
+  const pd=a.maintain_milepost_paint_date?new Date(a.maintain_milepost_paint_date).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'}):'';
+  return `<dt>Audit condition</dt><dd${iss&&!/^No issues$/.test(iss)?' style="color:var(--red);font-weight:700"':''}>${esc(iss||'Not recorded')}</dd>`
+   +`<dt>Painting</dt><dd>${esc(paint||'Not recorded')}${pd?' · last painted '+esc(pd):''}${a.maintain_milepost_painter?' by '+esc(a.maintain_milepost_painter):''}</dd>`
+   +(a.asset_ttdiscnumber?`<dt>Trail disc</dt><dd>${esc([a.asset_ttseriesnumber,a.asset_ttdiscnumber].filter(Boolean).join(' · '))}</dd>`:'');}
 function tally(){
   const v=P.filter(done).length;
   $('#tv').textContent=v;
@@ -280,7 +300,7 @@ function open(p,fly){
     :`<div class="empty">${p.v?'Visited '+esc(fmt(p.v))+'. No photos added yet.':'Not visited yet.'}</div>`)
     +`<dl><dt>Design</dt><dd>${esc(p.d)}</dd><dt>Nearest town</dt><dd>${esc(p.tw)||'—'}</dd><dt>County</dt><dd>${esc(p.co)||'—'}</dd><dt>Postcode</dt><dd>${esc(p.pc)||'—'}</dd>
     <dt>NCN route</dt><dd>${esc(p.ncn)||'—'}</dd>${p.st?`<dt>Condition</dt><dd style="color:var(--red);font-weight:700">${esc(p.st)}</dd>`:''}
-    <dt>Location</dt><dd>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}${p.act?' (checked on site)':''}</dd>${p.src==='sustrans'?`<dt>Source</dt><dd>Not in your spreadsheet. Added from the Sustrans / Walk Wheel Cycle Trust milepost map${p.id.startsWith('SUS')?' (MP number not given)':''}</dd>`:''}${p.src==='osm'?`<dt>Source</dt><dd>Not in your spreadsheet. Added from OpenStreetMap${p.osm?` (node <a href="https://www.openstreetmap.org/node/${p.osm}">${p.osm}</a>, MP number unknown)`:''}</dd>`:''}${p.w3w?`<dt>what3words</dt><dd>///${esc(p.w3w)}</dd>`:''}</dl>
+    <dt>Location</dt><dd>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}${p.act?' (checked on site)':''}</dd>${p.src==='sustrans'?`<dt>Source</dt><dd>Not in your spreadsheet. Added from the Sustrans / Walk Wheel Cycle Trust milepost map${p.id.startsWith('SUS')?' (MP number not given)':''}</dd>`:''}${p.src==='osm'?`<dt>Source</dt><dd>Not in your spreadsheet. Added from OpenStreetMap${p.osm?` (node <a href="https://www.openstreetmap.org/node/${p.osm}">${p.osm}</a>, MP number unknown)`:''}</dd>`:''}${p.w3w?`<dt>what3words</dt><dd>///${esc(p.w3w)}</dd>`:''}${audHtml(p)}</dl>${p.aud?'<p class="note">Audit details from the Walk Wheel Cycle Trust milepost map.</p>':''}
     <div class="links"><a class="btn" href="https://www.google.com/maps/search/?api=1&query=${ll}">Google Maps</a>
     <a class="btn" href="https://www.cyclosm.org/#map=17/${p.lat}/${p.lon}/cyclosm">CyclOSM</a>
     <a class="btn" href="https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lon}#map=17/${p.lat}/${p.lon}">OpenStreetMap</a>
