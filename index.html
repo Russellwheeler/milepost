@@ -187,9 +187,9 @@ function loadAudit(){
 }
 const words=v=>String(v||'').split(',').map(x=>x.replace(/_/g,' ').replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().trim()).filter(Boolean).map(x=>x[0].toUpperCase()+x.slice(1)).join(', ');
 function audHtml(p){const a=p.aud;if(!a)return '';
-  const iss=words(a.maintain_condition_issues),paint=words(a.maintain_painting_requirement);
+  const iss=words(a.maintain_condition_issues),paint=a.maintain_painting_requirement==='No'?'None needed':words(a.maintain_painting_requirement);
   const pd=a.maintain_milepost_paint_date?new Date(a.maintain_milepost_paint_date).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'}):'';
-  return `<dt>Audit condition</dt><dd${iss&&!/^No issues$/.test(iss)?' style="color:var(--red);font-weight:700"':''}>${esc(iss||'Not recorded')}</dd>`
+  return `<dt>Audit condition</dt><dd${iss&&!/^(No issues|None observed)$/.test(iss)?' style="color:var(--red);font-weight:700"':''}>${esc(iss||'Not recorded')}</dd>`
    +`<dt>Painting needed</dt><dd>${esc(paint||'Not recorded')}</dd>`+(a.maintain_milepost_painter||pd?`<dt>Painter</dt><dd>${esc(a.maintain_milepost_painter||'Not recorded')}${pd?' · painted '+esc(pd):''}</dd>`:'')
    +(a.asset_ttdiscnumber?`<dt>Trail disc</dt><dd>${esc([a.asset_ttseriesnumber,a.asset_ttdiscnumber].filter(Boolean).join(' · '))}</dd>`:'');}
 function tally(){
