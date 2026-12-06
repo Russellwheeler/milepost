@@ -18,6 +18,7 @@ import android.os.Parcelable;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.ServiceWorkerClient;
 import android.webkit.ServiceWorkerController;
@@ -56,7 +57,7 @@ public class MainActivity extends Activity {
     static final String HOST = "russellwheeler.github.io";
     static final String BASE = "https://" + HOST + "/milepost/";
     static final String PHOTO_PATH = "/milepost/__app/photo/";
-    static final int REQ_PERMS = 1, REQ_PICK = 2;
+    static final int REQ_PERMS = 1, REQ_PICK = 2, REQ_GEO = 3;
     static final int BLUE = Color.rgb(0x12, 0x40, 0x7c);
 
     WebView web;
@@ -65,6 +66,8 @@ public class MainActivity extends Activity {
     final ExecutorService bg = Executors.newSingleThreadExecutor();
     final AtomicInteger seq = new AtomicInteger();
     ValueCallback<Uri[]> chooser;
+    String geoOrigin;
+    GeolocationPermissions.Callback geoCb;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -78,6 +81,7 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setSupportMultipleWindows(false);
+        s.setGeolocationEnabled(true);
         s.setUserAgentString(s.getUserAgentString() + " MilepostsApp/" + BuildConfigVersion());
         web.addJavascriptInterface(new Bridge(), "MilepostApp");
 
@@ -104,6 +108,18 @@ public class MainActivity extends Activity {
         });
 
         web.setWebChromeClient(new WebChromeClient() {
+            // the map's "my location" button: ask Android for location the first time, then let the page have it
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback cb) {
+                if (has(Manifest.permission.ACCESS_FINE_LOCATION) || has(Manifest.permission.ACCESS_COARSE_LOCATION)) {
+                    cb.invoke(origin, true, false);
+                    return;
+                }
+                geoOrigin = origin;
+                geoCb = cb;
+                requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_GEO);
+            }
+
             // "Choose photos" on the page: pick with Android's own chooser, then hand the photos over
             // the same way as shared ones, so the app can read their locations.
             @Override
@@ -204,6 +220,12 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int req, String[] perms, int[] results) {
         if (req == REQ_PERMS) js("window.appAccess&&appAccess()");
+        if (req == REQ_GEO && geoCb != null) {
+            boolean ok = false;
+            for (int r : results) ok |= r == PackageManager.PERMISSION_GRANTED;
+            geoCb.invoke(geoOrigin, ok, false);
+            geoCb = null;
+        }
     }
 
     @Override
