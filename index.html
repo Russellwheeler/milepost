@@ -336,7 +336,7 @@ function webShow(p){
   const link=(t,u)=>{const a=document.createElement('a');a.textContent=t;if(ok(u))a.href=u;return a};
   const wait=k=>w[k]===undefined;
   // OpenStreetMap: the post's own record (finger destinations, notes, photo) and the routes passing it
-  if(wait('osm'))add('OpenStreetMap',txt('Looking up…'));
+  if(wait('osm'))add('OpenStreetMap',txt('Looking up… this one can take up to a minute.'));
   else if(w.osm===null)add('OpenStreetMap',txt('Could not reach OpenStreetMap.'));
   else{
     const t=w.osm.tags;
@@ -373,7 +373,7 @@ function webShow(p){
 }
 async function webFetch(p){
   const w=WEB[p.id],redraw=()=>webShow(p),j=(u,o)=>fetch(u,o).then(r=>{if(!r.ok)throw 0;return r.json()});
-  const q=`[out:json][timeout:25];(node(around:150,${p.lat},${p.lon})["ncn_milepost"];node(around:150,${p.lat},${p.lon})["sustrans_ref"];node(around:150,${p.lat},${p.lon})["tourism"="artwork"]["artist_name"~"Mills|Rowe|McColl|Dudgeon"];);out tags;rel(around:40,${p.lat},${p.lon})["route"="bicycle"];out tags;`;
+  const q=`[out:json][timeout:25];(node(around:150,${p.lat},${p.lon})["ncn_milepost"];node(around:150,${p.lat},${p.lon})["sustrans_ref"];);out tags;rel(around:40,${p.lat},${p.lon})["route"="bicycle"];out tags;`;
   j('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}}).then(d=>{
     const els=d.elements||[],nodes=els.filter(e=>e.type==='node'),rels=els.filter(e=>e.type==='relation');
     const km=(a,b,c,e)=>Math.hypot(a-c,(b-e)*Math.cos(a*Math.PI/180));
