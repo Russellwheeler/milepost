@@ -108,6 +108,8 @@ dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
 .kmlrow{margin:10px 0 0;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .kmlbtn{min-height:40px;padding:0 14px;border:1px solid var(--line);background:var(--card);border-radius:10px;font-weight:600;cursor:pointer;color:var(--ink)}
 .kmlmsg{font-size:13px;color:var(--mute)}
+.leaflet-todo-pane,.leaflet-todo-pane svg{pointer-events:none}
+.leaflet-todo-pane path.leaflet-interactive{pointer-events:auto}
 .note{font-size:13px;color:var(--mute);margin:0}
 :focus-visible{outline:3px solid var(--red);outline-offset:2px}
 @media(max-width:980px){.wrap{grid-template-columns:1fr}.side{height:auto}.list{max-height:60vh}.mapbox{height:62vh}}
@@ -179,7 +181,7 @@ const DES=['Mills','Rowe','McColl','Dudgeon'];
 const css=getComputedStyle(document.documentElement);
 const col=d=>{const k=DES.find(x=>d.startsWith(x));return css.getPropertyValue(k?'--'+k:'--unk').trim()};
 const dkey=d=>DES.find(x=>d.startsWith(x))||'Not known';
-let P=[],sel=null,vf='all',fd='',shown=150,map,layer,selRing;
+let P=[],sel=null,vf='all',fd='',shown=150,map,layer,selRing,todoR;
 const fmt=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(d||'');return m?new Date(+m[1],m[2]-1,+m[3]).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'}):d};
 const prob=p=>/miss|remov|repair|damag|moved|movement/i.test(p.st);
 const done=p=>p.v||p.ph.length;
@@ -233,6 +235,8 @@ function setupMap(){
   map.attributionControl.setPrefix(false);
   L.control.layers({'Cycle map (CyclOSM)':cyc,'Street map':osm,'Satellite':sat},null,{position:'topright'}).addTo(map);
   layer=L.layerGroup().addTo(map);
+  // posts not yet visited sit above the photo pins, so none are hidden behind a photo
+  map.createPane('todo').style.zIndex=650;todoR=L.svg({pane:'todo'});
   map.setView([54.6,-3.2],5);
   let lastW=0;const box=$('#map');
   const ro=new ResizeObserver(()=>{const w=box.clientWidth;map.invalidateSize();if(w&&!lastW&&!location.hash)fitAll();lastW=w});ro.observe(box);
@@ -283,7 +287,7 @@ function draw(){
   const vis=visible(),z=map.getZoom(),r=z<7?4:z<10?6:8;
   for(const p of vis){
     if(done(p))continue;
-    const m=L.circleMarker([p.lat,p.lon],{radius:r,color:prob(p)?'#d7262e':'#fff',weight:prob(p)?2.5:1.5,fillColor:col(p.k),fillOpacity:.95});
+    const m=L.circleMarker([p.lat,p.lon],{radius:r,color:prob(p)?'#d7262e':'#fff',weight:prob(p)?2.5:1.5,fillColor:col(p.k),fillOpacity:.95,pane:'todo',renderer:todoR});
     m.bindTooltip(`${p.id} · ${p.k}${p.st?' · '+p.st.split(' –')[0]:''}`);m.on('click',()=>open(p));m.addTo(layer);
   }
   const S=z<7?40:z<10?48:z<13?56:64;
@@ -294,7 +298,7 @@ function draw(){
     const m=L.marker([p.lat,p.lon],{icon:L.divIcon({html,className:'',iconSize:[S,S],iconAnchor:[S/2,S/2]}),zIndexOffset:1000,title:p.id});
     m.bindTooltip(`${p.id} · visited${p.v?' '+fmt(p.v):''}`);m.on('click',()=>open(p));m.addTo(layer);
   }
-  if(sel){if(selRing)selRing.remove();selRing=L.circleMarker([sel.lat,sel.lon],{radius:done(sel)?S/2+8:r+7,color:'#d7262e',weight:3,fill:false,interactive:false}).addTo(layer)}
+  if(sel){if(selRing)selRing.remove();selRing=L.circleMarker([sel.lat,sel.lon],{radius:done(sel)?S/2+8:r+7,color:'#d7262e',weight:3,fill:false,interactive:false,pane:'todo',renderer:todoR}).addTo(layer)}
 }
 
 
