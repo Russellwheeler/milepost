@@ -97,6 +97,14 @@ dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
 .lb img{max-width:100%;max-height:100%;object-fit:contain;margin:auto;display:block}
 .lb .bar2{display:flex;justify-content:space-between;align-items:center;padding:0 10px;gap:10px}
 .lb button{background:rgba(255,255,255,.12);border:0;color:#fff;min-width:44px;min-height:44px;border-radius:10px;font-size:20px;cursor:pointer}
+.web{border-top:1px solid var(--line);padding-top:12px;display:grid;gap:10px}
+.web h3{margin:0;font-size:18px}
+.wrow{display:grid;gap:2px;font-size:15px}
+.wlab{color:var(--mute);font-size:13px}
+.wk{color:var(--mute)}
+.wlinks{margin-top:4px;font-size:14px}
+.wph{display:flex;gap:6px;overflow-x:auto}
+.wph img{height:90px;width:auto;border-radius:8px;display:block}
 .note{font-size:13px;color:var(--mute);margin:0}
 :focus-visible{outline:3px solid var(--red);outline-offset:2px}
 @media(max-width:980px){.wrap{grid-template-columns:1fr}.side{height:auto}.list{max-height:60vh}.mapbox{height:62vh}}
@@ -307,11 +315,80 @@ function open(p,fly){
     <div class="links"><a class="btn" href="https://www.google.com/maps/search/?api=1&query=${ll}">Google Maps</a>
     <a class="btn" href="https://www.cyclosm.org/#map=17/${p.lat}/${p.lon}/cyclosm">CyclOSM</a>
     <a class="btn" href="https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lon}#map=17/${p.lat}/${p.lon}">OpenStreetMap</a>
-    ${/^https:\/\//.test(p.gm)?`<a class="btn" href="${esc(p.gm)}">Street View</a>`:''}${/^https:\/\//.test(p.ln)?`<a class="btn" href="${esc(p.ln)}">Shared photos</a>`:''}</div>`;
+    ${/^https:\/\//.test(p.gm)?`<a class="btn" href="${esc(p.gm)}">Street View</a>`:''}${/^https:\/\//.test(p.ln)?`<a class="btn" href="${esc(p.ln)}">Shared photos</a>`:''}</div>
+    <section class="web" id="web" aria-label="From the web"></section>`;
+  webShow(p);
   const g=$('#gal');if(g)g.onclick=e=>{const b=e.target.closest('button');if(b)lbOpen(p,+b.dataset.i)};
   $('#sheet').classList.add('open');$('#sheet').setAttribute('aria-hidden','false');
   if(fly)map.flyTo([p.lat,p.lon],Math.max(map.getZoom(),15),{duration:.8});
   draw();
+}
+// ---- "From the web": looked up live when a post is opened, kept for the visit ----
+const WEB={};
+const ok=u=>/^https?:\/\//.test(u||'');
+function webShow(p){
+  const box=$('#web');if(!box||sel!==p)return;
+  if(!WEB[p.id]){WEB[p.id]={};webFetch(p)}
+  const w=WEB[p.id];box.replaceChildren();
+  const h=document.createElement('h3');h.textContent='From the web';box.appendChild(h);
+  const add=(label,node)=>{const r=document.createElement('div');r.className='wrow';const l=document.createElement('div');l.className='wlab';l.textContent=label;r.append(l,node);box.appendChild(r)};
+  const txt=t=>{const d=document.createElement('div');d.textContent=t;return d};
+  const link=(t,u)=>{const a=document.createElement('a');a.textContent=t;if(ok(u))a.href=u;return a};
+  const wait=k=>w[k]===undefined;
+  // OpenStreetMap: the post's own record (finger destinations, notes, photo) and the routes passing it
+  if(wait('osm'))add('OpenStreetMap',txt('Looking up…'));
+  else if(w.osm===null)add('OpenStreetMap',txt('Could not reach OpenStreetMap.'));
+  else{
+    const t=w.osm.tags;
+    if(t){
+      const d=document.createElement('div');
+      const bits=[];
+      if(t.description)bits.push(['Fingers',t.description]);
+      if(t.inscription)bits.push(['Inscription',t.inscription]);
+      if(t.sustrans_ref)bits.push(['Sustrans ref',t.sustrans_ref]);
+      if(t.artist_name)bits.push(['Artist',t.artist_name]);
+      if(t.start_date)bits.push(['Installed',t.start_date]);
+      if(t.note)bits.push(['Mapper note',t.note]);
+      if(t['survey:date']||t.check_date)bits.push(['Last checked',t['survey:date']||t.check_date]);
+      bits.forEach(([a,b])=>{const r=document.createElement('div');const s1=document.createElement('span');s1.className='wk';s1.textContent=a+': ';r.append(s1,b);d.appendChild(r)});
+      const L=document.createElement('div');L.className='wlinks';
+      L.appendChild(link('OpenStreetMap record','https://www.openstreetmap.org/node/'+w.osm.id));
+      if(ok(t.image)){L.append(' · ');L.appendChild(link('Mapper\u2019s photo',t.image))}
+      if(t.wikimedia_commons){L.append(' · ');L.appendChild(link('Commons','https://commons.wikimedia.org/wiki/'+encodeURIComponent(t.wikimedia_commons)))}
+      d.appendChild(L);
+      add('OpenStreetMap',d);
+    }else add('OpenStreetMap',txt('No record of this post within 150 m.'));
+    if(w.osm.routes.length)add('Cycle routes here',txt(w.osm.routes.join(' · ')));
+  }
+  // Address from the postcode database
+  if(wait('pc'))add('Address',txt('Looking up…'));
+  else if(w.pc)add('Address',txt([w.pc.postcode,w.pc.parish&&!/unparished/i.test(w.pc.parish)?w.pc.parish:'',w.pc.admin_district,w.pc.admin_county||w.pc.region,w.pc.country].filter(Boolean).join(', ')));
+  // Wikipedia articles nearby
+  if(wait('wiki'))add('Nearby on Wikipedia',txt('Looking up…'));
+  else if(w.wiki&&w.wiki.length){const d=document.createElement('div');w.wiki.forEach((a,i)=>{if(i)d.append(' · ');d.appendChild(link(a.title,'https://en.wikipedia.org/?curid='+a.pageid));d.append(' ('+(a.dist<1000?Math.round(a.dist)+' m':(a.dist/1000).toFixed(1)+' km')+')')});add('Nearby on Wikipedia',d)}
+  // Photos on Wikimedia Commons taken close by
+  if(wait('photos'))add('Photos close by',txt('Looking up…'));
+  else if(w.photos&&w.photos.length){const g=document.createElement('div');g.className='wph';w.photos.forEach(ph=>{if(!ok(ph.thumb))return;const a=link('',ph.page);const im=document.createElement('img');im.loading='lazy';im.src=ph.thumb;im.alt=ph.title;a.appendChild(im);g.appendChild(a)});add('Photos close by (Wikimedia Commons)',g)}
+  const n=document.createElement('p');n.className='note';n.textContent='Looked up live from OpenStreetMap, postcodes.io and Wikipedia/Wikimedia Commons each time you open a post.';box.appendChild(n);
+}
+async function webFetch(p){
+  const w=WEB[p.id],redraw=()=>webShow(p),j=(u,o)=>fetch(u,o).then(r=>{if(!r.ok)throw 0;return r.json()});
+  const q=`[out:json][timeout:25];(node(around:150,${p.lat},${p.lon})["ncn_milepost"];node(around:150,${p.lat},${p.lon})["sustrans_ref"];node(around:150,${p.lat},${p.lon})["tourism"="artwork"]["artist_name"~"Mills|Rowe|McColl|Dudgeon"];);out tags;rel(around:40,${p.lat},${p.lon})["route"="bicycle"];out tags;`;
+  j('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}}).then(d=>{
+    const els=d.elements||[],nodes=els.filter(e=>e.type==='node'),rels=els.filter(e=>e.type==='relation');
+    const km=(a,b,c,e)=>Math.hypot(a-c,(b-e)*Math.cos(a*Math.PI/180));
+    const num=(p.id.match(/^MP(\d+)/)||[])[1];
+    let best=nodes.find(e=>num&&String((e.tags||{}).sustrans_ref||'').replace(/\D/g,'')===num)||nodes.sort((a,b)=>km(a.lat,a.lon,p.lat,p.lon)-km(b.lat,b.lon,p.lat,p.lon))[0];
+    const routes=[...new Set(rels.map(r=>{const t=r.tags||{};const ref=t.ref?(t.network==='ncn'?'NCN '+t.ref:t.network==='rcn'?'Regional '+t.ref:t.ref):'';return [ref,t.name].filter(Boolean).join(' – ')}).filter(Boolean))].slice(0,6);
+    w.osm={id:best&&best.id,tags:best?best.tags:null,routes};
+  }).catch(()=>{w.osm=null}).finally(redraw);
+  j(`https://api.postcodes.io/postcodes?lon=${p.lon}&lat=${p.lat}&limit=1&radius=1000`).then(d=>{w.pc=(d.result||[])[0]||null}).catch(()=>{w.pc=null}).finally(redraw);
+  j(`https://en.wikipedia.org/w/api.php?action=query&list=geosearch&gscoord=${p.lat}%7C${p.lon}&gsradius=3000&gslimit=5&format=json&origin=*`).then(d=>{w.wiki=(d.query&&d.query.geosearch)||[]}).catch(()=>{w.wiki=null}).finally(redraw);
+  j(`https://commons.wikimedia.org/w/api.php?action=query&generator=geosearch&ggsnamespace=6&ggscoord=${p.lat}%7C${p.lon}&ggsradius=250&ggslimit=12&prop=imageinfo&iiprop=url&iiurlwidth=240&format=json&origin=*`).then(d=>{
+    const pages=Object.values((d.query&&d.query.pages)||{});
+    const score=t=>/mile ?post|millennium|sustrans|cycle|ncn/i.test(t)?0:1;
+    w.photos=pages.map(x=>({title:x.title.replace(/^File:/,''),thumb:x.imageinfo&&x.imageinfo[0].thumburl,page:x.imageinfo&&x.imageinfo[0].descriptionurl})).filter(x=>x.thumb).sort((a,b)=>score(a.title)-score(b.title)).slice(0,6);
+  }).catch(()=>{w.photos=null}).finally(redraw);
 }
 function close(){$('#sheet').classList.remove('open');$('#sheet').setAttribute('aria-hidden','true');sel=null;history.replaceState(null,'',location.pathname+location.search);draw()}
 $('#sx').onclick=close;
