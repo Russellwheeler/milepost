@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.ContentUris;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
@@ -35,6 +36,8 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -388,6 +391,32 @@ public class MainActivity extends Activity {
     class Bridge {
         @JavascriptInterface
         public String version() { return BuildConfigVersion(); }
+
+        // "Download for Google Maps": save a text file the page made into Downloads, then offer to share it (e.g. to Drive)
+        @JavascriptInterface
+        public String saveText(String name, String mime, String text) {
+            try {
+                String safe = name.replaceAll("[^A-Za-z0-9._ -]", "_");
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.Downloads.DISPLAY_NAME, safe);
+                v.put(MediaStore.Downloads.MIME_TYPE, mime);
+                Uri u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                if (u == null) return "error";
+                try (OutputStream o = getContentResolver().openOutputStream(u)) {
+                    o.write(text.getBytes(StandardCharsets.UTF_8));
+                }
+                runOnUiThread(() -> {
+                    Intent i = new Intent(Intent.ACTION_SEND);
+                    i.setType(mime);
+                    i.putExtra(Intent.EXTRA_STREAM, u);
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    try { startActivity(Intent.createChooser(i, "Send the map file to…")); } catch (Exception ignored) { }
+                });
+                return "ok";
+            } catch (Exception e) {
+                return "error";
+            }
+        }
 
         @JavascriptInterface
         public String access() {

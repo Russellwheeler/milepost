@@ -105,6 +105,9 @@ dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
 .wlinks{margin-top:4px;font-size:14px}
 .wph{display:flex;gap:6px;overflow-x:auto}
 .wph img{height:90px;width:auto;border-radius:8px;display:block}
+.kmlrow{margin:10px 0 0;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.kmlbtn{min-height:40px;padding:0 14px;border:1px solid var(--line);background:var(--card);border-radius:10px;font-weight:600;cursor:pointer;color:var(--ink)}
+.kmlmsg{font-size:13px;color:var(--mute)}
 .note{font-size:13px;color:var(--mute);margin:0}
 :focus-visible{outline:3px solid var(--red);outline-offset:2px}
 @media(max-width:980px){.wrap{grid-template-columns:1fr}.side{height:auto}.list{max-height:60vh}.mapbox{height:62vh}}
@@ -139,7 +142,8 @@ dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
     <div class="ctl" style="top:auto;bottom:34px"><button id="me" aria-label="Show my location" title="My location">◎</button><button id="fs" aria-label="Full screen map" title="Full screen">⛶</button><button id="zf" aria-label="Show all" style="font-size:14px">All</button></div>
     <div class="metip" id="metip" role="status"></div>
   </div>
-  <div class="legend" id="legend"></div></div>
+  <div class="legend" id="legend"></div>
+  <p class="kmlrow"><button type="button" id="kml" class="kmlbtn">⤓ Map file for Google Maps (KML)</button> <span id="kmlmsg" class="kmlmsg" role="status"></span></p></div>
   <aside class="side">
     <input id="q" type="search" placeholder="Search MP number, town, county, postcode" aria-label="Search">
     <div class="chips" id="vf">
@@ -400,6 +404,41 @@ async function webFetch(p){
     w.photos=pages.map(x=>({title:x.title.replace(/^File:/,''),thumb:x.imageinfo&&x.imageinfo[0].thumburl,page:x.imageinfo&&x.imageinfo[0].descriptionurl})).filter(x=>x.thumb).sort((a,b)=>score(a.title)-score(b.title)).slice(0,6);
   }).catch(()=>{w.photos=null}).finally(redraw);
 }
+// ---- Map file for Google Maps / Google Earth: built from the current list, so it is always up to date ----
+function makeKml(){
+  const x=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
+  const col={visited:'ff589d0f',fresh:'ff007cf5',todo:'ffd18802'};
+  const icon='https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png';
+  const base=location.origin+location.pathname;
+  const out=['<?xml version="1.0" encoding="UTF-8"?>','<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Millennium Mileposts '+new Date().toLocaleDateString('en-GB')+'</name>'];
+  for(const k in col)out.push(`<Style id="${k}"><IconStyle><color>${col[k]}</color><Icon><href>${icon}</href></Icon></IconStyle></Style>`);
+  out.push('<Folder><name>Mileposts</name>');
+  const seen=new Set();
+  for(const p of P){
+    const key=p.id+'|'+p.lat+'|'+p.lon;if(seen.has(key))continue;seen.add(key);
+    const st=done(p)?'visited':p.src?'fresh':'todo';
+    const vis=p.v||(p.ph.length?'Yes':'');
+    const f=[['Design',p.d],['Visited',vis],['Photos',p.ph.length||''],['Nearest town',p.tw],['County',p.co],['Postcode',p.pc],['NCN route',p.ncn],['Condition',p.st],['what3words',p.w3w?'///'+p.w3w:''],['Source',p.src==='osm'?'OpenStreetMap':p.src==='sustrans'?'Sustrans map':'Your spreadsheet'],['Mileposts app',base+'#'+p.id.toLowerCase()]];
+    out.push(`<Placemark><name>${x(p.id)}</name><styleUrl>#${st}</styleUrl><ExtendedData>${f.filter(a=>a[1]!==''&&a[1]!=null).map(a=>`<Data name="${x(a[0])}"><value>${x(a[1])}</value></Data>`).join('')}</ExtendedData><Point><coordinates>${p.lon},${p.lat},0</coordinates></Point></Placemark>`);
+  }
+  out.push('</Folder></Document></kml>');
+  return out.join('\n');
+}
+$('#kml').onclick=()=>{
+  const msg=$('#kmlmsg');
+  if(!P.length){msg.textContent='The list is still loading. Try again in a moment.';return}
+  const name='Mileposts_'+new Date().toISOString().slice(0,10)+'.kml',text=makeKml();
+  if(window.MilepostApp&&MilepostApp.saveText){
+    const r=MilepostApp.saveText(name,'application/vnd.google-earth.kml+xml',text);
+    msg.textContent=r==='ok'?'Saved to Downloads as '+name+'. Choose Drive to send it straight there.':'Could not save the file. Update the app, or open the site in Chrome and try there.';
+    return;
+  }
+  try{
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'application/vnd.google-earth.kml+xml'}));a.download=name;document.body.appendChild(a);a.click();
+    setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);
+    msg.textContent='Downloaded '+name+'. Upload it to Google Drive, then import it in My Maps.';
+  }catch(e){msg.textContent='Could not make the file on this device.'}
+};
 function close(){$('#sheet').classList.remove('open');$('#sheet').setAttribute('aria-hidden','true');sel=null;history.replaceState(null,'',location.pathname+location.search);draw()}
 $('#sx').onclick=close;
 
